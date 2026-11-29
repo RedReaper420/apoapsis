@@ -3,6 +3,9 @@ import * as T from "../../data/types.js";
 
 export default function drawHint() {
 	const coords = this.position.screen;
+	if (coords.visible === false)
+		return;
+
 	const rend = this.renderer;
 	const canvas = rend.canvas;
 	const ctx = rend.ctx;
@@ -14,8 +17,10 @@ export default function drawHint() {
 	if (rend.idle === rend.idleMax)
 		return;
 
+	const scaleFactor = coords.scaleFactor ?? 1.0;
+
 	// Highlight if tracked
-	const visualRadius = Math.max(this.sim.radius_vis, this.sim.radius_vis_scaled);
+	const visualRadius = Math.max(this.sim.radius_vis, this.sim.radius_vis_scaled) * scaleFactor;
 	ctx.save();
 		if ((rend.trackedBody === this) || (this.sim.hover)) {
 			ctx.setLineDash(((rend.trackedBody === this) < this.sim.hover) ? [3, 3] : []);
@@ -31,13 +36,13 @@ export default function drawHint() {
 	if (!rend.setting_showMarkers)
 		return;
 	
-	const hintX = coords.x + Math.max(this.sim.radius_vis_scaled, this.sim.radius_vis) + 6;
+	const hintX = coords.x + visualRadius + 6;
 	const hintY = coords.y;
 
-	const canvasSize = Math.min(canvas.width, canvas.height);
+	const canvasSize = Math.min(rend.screenWidth, rend.screenHeight);
 
 	const dist = Math.hypot(rend.cursorX - coords.x, rend.cursorY - coords.y);
-	const distMod = Math.max(0, Math.min(dist - this.sim.radius_vis * 2 * 2, dist - canvasSize * 0.1));
+	const distMod = Math.max(0, Math.min(dist - this.sim.radius_vis * scaleFactor * 4, dist - canvasSize * 0.1));
 	const distUni = distMod / canvasSize;
 
 	const massFactor = Math.max(0.25, Math.log10(1 + this.mass.as(T.units.Mass.M_Earth))) * 25;
@@ -74,3 +79,4 @@ export default function drawHint() {
 	ctx.fillStyle = `hsla(41, 100%, 95%, ${a * 0.25})`;
 	ctx.fillText(text, hintX, hintY);
 }
+

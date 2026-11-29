@@ -224,6 +224,72 @@ class SystemGenerator {
 			});
 		}
 		this.system.bodies.forEach(body => { calculateSynodicDaysAndMinMaxTemps(body) });
+
+		// Assigning 3D orbital orientation (inclination & longitude of ascending node)
+		// after all physical generation passes so seed determinism of physical properties is preserved.
+		const assign3DOrbitalElements = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
+			if (body.parentBody !== null) {
+				const isBinaryComponent = (body.parentBody instanceof T.Binary) &&
+					(body.parentBody.primary === body || body.parentBody.secondary === body);
+
+				if (!isBinaryComponent) {
+					body.orbit.Omega = 2 * Math.PI * prng();
+
+					let incDeg = 0;
+					if (body instanceof T.Star || body instanceof T.BinaryStar) {
+						// Wide stellar companions can have noticeable mutual inclinations
+						incDeg = Math.abs(utils.gaussianRandom(0, 8.0)) + 2.0 * prng();
+					}
+					else if (body instanceof T.Planet) {
+						if (body.genData?.isMoon) {
+							if (body.genData.retrograde) {
+								// Captured retrograde moons have higher inclinations (relative to 180 deg)
+								incDeg = 180 - (Math.abs(utils.gaussianRandom(12, 10)) + 2.0 * prng());
+							}
+							else {
+								incDeg = Math.abs(utils.gaussianRandom(0, 1.2)) + 0.1 * prng();
+							}
+						}
+						else {
+							// Planets around stars: small mutual inclination, boosted by eccentricity and impacts
+							const impactBoost = (body.genData?.impacts ?? 0) * 1.2;
+							const eccBoost = (body.orbit.e ?? 0) * 15.0;
+							incDeg = Math.abs(utils.gaussianRandom(0, 1.5 + impactBoost + eccBoost)) + 0.15 * prng();
+							if (body.genData?.retrograde) {
+								incDeg = 180 - incDeg;
+							}
+						}
+					}
+					else if (body instanceof T.BinaryPlanet) {
+						const eccBoost = (body.orbit.e ?? 0) * 12.0;
+						incDeg = Math.abs(utils.gaussianRandom(0, 1.8 + eccBoost)) + 0.2 * prng();
+					}
+
+					body.orbit.i = incDeg * (Math.PI / 180);
+				}
+			}
+
+			if (body instanceof T.Binary) {
+				const binOmega = 2 * Math.PI * prng();
+				const binIncDeg = (body instanceof T.BinaryStar)
+					? Math.abs(utils.gaussianRandom(0, 3.5))
+					: Math.abs(utils.gaussianRandom(0, 2.0));
+				const binInc = binIncDeg * (Math.PI / 180);
+
+				body.primary.orbit.Omega = binOmega;
+				body.secondary.orbit.Omega = binOmega;
+				body.primary.orbit.i = binInc;
+				body.secondary.orbit.i = binInc;
+
+				assign3DOrbitalElements(body.primary);
+				assign3DOrbitalElements(body.secondary);
+			}
+
+			body.bodies.forEach(child => {
+				assign3DOrbitalElements(child);
+			});
+		};
+		this.system.bodies.forEach(body => { assign3DOrbitalElements(body) });
 	}
 
 	async startGeneration() {

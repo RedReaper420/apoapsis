@@ -1,4 +1,5 @@
 
+import * as THREE from "../dependencies/three.module.min.js";
 import eventBus from "../dependencies/event-bus.js";
 import events from "../data/events.js";
 
@@ -8,34 +9,37 @@ import * as T from "../data/types.js";
 import { getKeplerianPosition } from "./kepler.js";
 import { setDrawFunctions } from "./body-drawers.js";
 import * as inspector from "../ui/inspector.js";
-import generateIslandMap from "./islands-gen.js";
+import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.js";
+import CameraController from "./camera-controller.js";
 
 class Renderer {
 	constructor () {
-		//#region | Canvases
-
 		this.canvas = document.getElementById('simCanvas');
-		this.ctx = this.canvas.getContext('2d');
+		this.hudCanvas = document.getElementById('hudCanvas');
+		this.ctx = this.hudCanvas.getContext('2d');
 
-		this.bodyCanvas = document.createElement('canvas');
-		this.bodyCtx = this.bodyCanvas.getContext('2d');
+		this.webgl = new THREE.WebGLRenderer({
+			canvas: this.canvas,
+			alpha: true,
+			antialias: true,
+			powerPreference: 'high-performance'
+		});
+		this.webgl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		this.webgl.setClearColor(0x000000, 0);
 
-		this.shadowCanvas = document.createElement('canvas');
-		this.shadowCtx = this.shadowCanvas.getContext('2d');
+		this.scene = new THREE.Scene();
+		this.gridGroup = new THREE.Group();
+		this.orbitGroup = new THREE.Group();
+		this.bodiesGroup = new THREE.Group();
+		this.scene.add(this.gridGroup);
+		this.scene.add(this.orbitGroup);
+		this.scene.add(this.bodiesGroup);
 
-		this.lightCanvas = document.createElement('canvas');
-		this.lightCtx = this.lightCanvas.getContext('2d');
-
-		this.canvases = [
-			this.canvas, 
-			this.bodyCanvas,
-			this.shadowCanvas,
-			this.lightCanvas
-		];
-
-		//#endregion
-
-		//#region | Simulation variables
+		this.body3DMap = new WeakMap();
+		this.screenWidth = document.documentElement.clientWidth || window.innerWidth;
+		this.screenHeight = document.documentElement.clientHeight || window.innerHeight;
+		this.cameraController = new CameraController(this.canvas);
+		this.#init3DGrid();
 
 		this.lastRealTime = 0;
 		this.simTimeSeconds = 0;
@@ -47,12 +51,9 @@ class Renderer {
 		this.bodyList = [];
 		this.systemMaxRadius = 0;
 
-		//#endregion
-
-		//#region | Camera / Interaction state
-
-		this.cameraPosition = { x: 0, y: 0, z: 0, }
-		this.targetCameraPosition = { x: 0, y: 0, z: 0, }
+		this.cameraPosition = { x: 0, y: 0, z: 0 };
+		this.targetCameraPosition = { x: 0, y: 0, z: 0 };
+		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		this.cameraPositionTransition = 0;
 
 		this.systemBroadViewScale = 1;
@@ -62,6 +63,13 @@ class Renderer {
 		this.cursorX = Infinity;
 		this.cursorY = Infinity;
 
+		this.isDragging = false;
+		this.dragButton = 0;
+		this.lastDragX = 0;
+		this.lastDragY = 0;
+		this.pointerDragDistance = 0;
+		this.lastPointerWasTouch = false;
+
 		this.trackedBody = null;
 		this.hoverThreshold = 30;
 
@@ -70,10 +78,8 @@ class Renderer {
 		this.idleMax = 1.0;
 		this.settingsOpen = false;
 
-		//#endregion
-
-		//#region | Settings variables
-
+		this.setting_camera3D = true;
+		this.setting_surfaceLock = false;
 		this.setting_enableLighting = true;
 		this.setting_applyHDR = true;
 		this.setting_showMagnetospheres = true;
@@ -85,42 +91,36 @@ class Renderer {
 		this.setting_applyScaling = true;
 		this.setting_showMarkers = true;
 		this.setting_keepUIVisibile = true;
-
 		this.setting_drawTrails = 1;
 
-		//#endregion
-
-		//#region | UI handling
-
-		// Window resize reaction
-		window.addEventListener('resize', (e) => { this.resizeCanvas(e) });
+		window.addEventListener('resize', (e) => { this.resizeCanvas(e); });
 		this.resizeCanvas();
 
-		// Mouse position update
-		this.canvas.addEventListener('mousemove', (e) => { this.onMouseMove(e) });
+		this.canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+		this.canvas.addEventListener('mousedown', (e) => { this.onMouseDown(e); });
+		window.addEventListener('mousemove', (e) => { this.onMouseMove(e); });
+		window.addEventListener('mouseup', (e) => { this.onMouseUp(e); });
 
-		// Click event
-		this.canvas.addEventListener('click', (e) => { this.handleClick(e) });
+		this.canvas.addEventListener('click', (e) => { this.handleClick(e); });
+		this.canvas.addEventListener('dblclick', (e) => { this.handleDoubleClick(e); });
+		this.canvas.addEventListener('wheel', (e) => { this.handleWheel(e); }, { passive: false });
 
-		// Mouse scroll zoom feature
-		this.canvas.addEventListener('wheel', (e) => { this.handleWheel(e) }, { passive: false });
-
-		// Touchscreen gestures scaling cancellation
 		document.addEventListener('gesturestart', (e) => e.preventDefault());
 		document.addEventListener('gesturechange', (e) => e.preventDefault());
 		document.addEventListener('gestureend', (e) => e.preventDefault());
 
-		// Processing of touchscreen gestures on canvas 
 		this.touchStartDist = 0;
+		this.touchPrevX = 0;
+		this.touchPrevY = 0;
 		this.canvas.addEventListener('touchstart', (e) => this.handleTouchStart(e), { passive: false });
 		this.canvas.addEventListener('touchmove', (e) => this.handleTouchMove(e), { passive: false });
 		this.canvas.addEventListener('touchend', (e) => this.handleTouchEnd(e));
 
-		// Settings update after buttons pressing
-		eventBus.on(events.UI.SettingToggle, (cb) => { this[cb.setting] = cb.value; });
+		eventBus.on(events.UI.SettingToggle, (cb) => {
+			this[cb.setting] = cb.value;
+		});
 		eventBus.on(events.UI.SettingsOverlayToggle, (cb) => { this.settingsOpen = cb.value; });
 
-		// Navigation interaction setup
 		this.bodyListElement = document.getElementById('bodyList');
 		this.bodyListElement.addEventListener('click', (e) => {
 			const target = e.target.closest('[data-id]');
@@ -131,33 +131,86 @@ class Renderer {
 
 			this.cameraPositionTransition = 0;
 			this.focusOnBody(body, true);
-
 		});
 		this.trackedBodyElement = null;
 
-		// Time warp slider
 		this.warpSlider = document.getElementById('warpSlider');
 		this.warpDisplay = document.getElementById('warpDisplay');
-		this.warpSlider.addEventListener('input', (e) => { this.updateWarpSpeed(e) });
+		this.warpSlider.addEventListener('input', (e) => { this.updateWarpSpeed(e); });
 
-		//#endregion
-
-		// System generation
 		eventBus.on(events.Generator.Generation.Completed, (cb) => { this.generateSystem(cb.data); });
 
-		// Sequence start
 		this.updateWarpSpeed();
 		requestAnimationFrame((timestamp) => this.loop(timestamp));
 	}
 	
+	#init3DGrid() {
+		const cellSize = 100;
+		const halfCells = 25;
+		const maxCoord = halfCells * cellSize;
+		const pts = [];
+
+		for (let i = -halfCells; i <= halfCells; i++) {
+			const c = i * cellSize;
+			pts.push(new THREE.Vector3(c, -maxCoord, 0), new THREE.Vector3(c, maxCoord, 0));
+			pts.push(new THREE.Vector3(-maxCoord, c, 0), new THREE.Vector3(maxCoord, c, 0));
+		}
+
+		const geo = new THREE.BufferGeometry().setFromPoints(pts);
+		const mat = new THREE.LineBasicMaterial({
+			color: 0xffffff,
+			transparent: true,
+			opacity: 0.22,
+			depthWrite: false
+		});
+		this.gridLines = new THREE.LineSegments(geo, mat);
+		this.gridGroup.add(this.gridLines);
+		this.gridGroup.visible = false;
+	}
+
+	getBody3D(body) {
+		let b3d = this.body3DMap.get(body);
+		if (!b3d) {
+			const group = new THREE.Group();
+			this.bodiesGroup.add(group);
+			b3d = { group };
+			this.body3DMap.set(body, b3d);
+		}
+		return b3d;
+	}
+
+	clearScene() {
+		const disposeGroup = (group) => {
+			while (group.children.length > 0) {
+				const child = group.children[0];
+				group.remove(child);
+				if (child.children && child.children.length > 0) {
+					disposeGroup(child);
+				}
+				if (child.material) {
+					if (child.material.uniforms?.uMap?.value) {
+						child.material.uniforms.uMap.value.dispose();
+					}
+					child.material.dispose();
+				}
+			}
+		};
+		disposeGroup(this.orbitGroup);
+		disposeGroup(this.bodiesGroup);
+		this.body3DMap = new WeakMap();
+	}
+
 	// --- System Generation ---
 	generateSystem(system) {
+		this.clearScene();
+
 		// System reset
 		this.simTimeSeconds = 0;
 		this.currentSystem = system;
 		this.bodyList.length = 0;
 		this.trackedBody = null;
 		this.trackedBodyElement = null;
+		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		window.apoapsis_system = this.currentSystem;
 
 		// Inspector flush
@@ -184,50 +237,65 @@ class Renderer {
 			sma_max = Math.max(pair_max, local_max);
 			body.systemRadius = sma_max;
 			return sma_max;
-		}
+		};
 
 		// Setting the system's total radius
 		const minRadius = this.currentSystem.bodies[0].radius.as(T.units.Dist.m) * 10;
 		this.systemMaxRadius = Math.max(minRadius, scan(this.currentSystem.bodies[0]));
 
 		// Setting the scale
-		const minScreenDimension = Math.min(this.canvas.width, this.canvas.height);
+		const minScreenDimension = Math.min(this.screenWidth, this.screenHeight);
 		this.systemBroadViewScale = (this.systemMaxRadius * 2 * 1.25) / minScreenDimension;
 		this.targetMetersPerPixel = this.systemBroadViewScale;
 		this.metersPerPixel = this.systemBroadViewScale;
 
-		let bodyCount = 0; // Body counter for user to show: not includes binary containers
-		let bodyIdCount = 0; // Body counter for internal use: counts all bodies, including binary containers
+		let bodyCount = 0;
+		let bodyIdCount = 0;
 
-		// Recursive function that prepares bodies for rendering, generates profiles, and constructs the navigation list
 		const initBodies = (body) => {
-			body.position = {
-				local: { x: 0, y: 0, z: 0 },
-				absolute: { x: 0, y: 0, z: 0 },
-				relative: { x: 0, y: 0, z: 0 },
-				screen: { x: 0, y: 0, z: 0 }
+			Object.defineProperty(body, 'position', {
+				value: {
+					local: { x: 0, y: 0, z: 0 },
+					absolute: { x: 0, y: 0, z: 0 },
+					relative: { x: 0, y: 0, z: 0 },
+					screen: { x: 0, y: 0, z: 0, visible: true, scaleFactor: 1.0 }
+				},
+				enumerable: false,
+				writable: true,
+				configurable: true
+			});
+
+			let surfaceMap = null;
+			if (body instanceof T.Planet) {
+				surfaceMap = (body.type === T.planetTypes.Terrestrial)
+					? generateSphericalPlanetMap(
+						body.oceanColor || '#00000000',
+						body.color,
+						Number(body.oceanCoverVisual || 0)
+					)
+					: generateGiantBandMap(body.color);
 			}
 
-			body.sim = {
-				radius: body.radius.as(T.units.Dist.m),
-				radius_atm: (body instanceof T.Planet)
-					? Math.max(
+			Object.defineProperty(body, 'sim', {
+				value: {
+					radius: body.radius.as(T.units.Dist.m),
+					radius_atm: (body instanceof T.Planet)
+						? Math.max(
 							body.radius.as(T.units.Dist.m) + (body.atmosphere.scaleHeight.as(T.units.Dist.m) * 10),
 							body.radius.as(T.units.Dist.m) + 1
 						)
-					: 0,
-				lum_avg: 0,
-				hover: false,
-				cursorDist: Infinity,
-				trail: [],
-				isSystem: false,
-				islandMap: generateIslandMap(
-					body.oceanColor || '#00000000', // Ocean color
-					body.color, 					  // Land color
-					body.oceanCoverVisual || '0', 	  // Ocean cover (0..1)
-					body.landscape || undefined		  // Landscape (islands/continents)
-				),
-			}
+						: 0,
+					lum_avg: 0,
+					hover: false,
+					cursorDist: Infinity,
+					trail: [],
+					isSystem: false,
+					islandMap: surfaceMap
+				},
+				enumerable: false,
+				writable: true,
+				configurable: true
+			});
 
 			setDrawFunctions(body, this);
 
@@ -299,75 +367,166 @@ class Renderer {
 		document.getElementById('systemAgeUnit').innerText = systemAgeFit.unit;
 	}
 
-	/**
-	 * 
-	 * @param {UIEvent} e 
-	 */
 	resizeCanvas(e) {
 		const width = document.documentElement.clientWidth || window.innerWidth;
 		const height = document.documentElement.clientHeight || window.innerHeight;
+		const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-		for (const canvas of this.canvases) {
-			canvas.width = width;
-			canvas.height = height;
+		this.screenWidth = width;
+		this.screenHeight = height;
+
+		if (this.webgl) {
+			this.webgl.setPixelRatio(dpr);
+			this.webgl.setSize(width, height, true);
+		}
+
+		if (this.hudCanvas) {
+			this.hudCanvas.width = Math.floor(width * dpr);
+			this.hudCanvas.height = Math.floor(height * dpr);
+			this.hudCanvas.style.width = `${width}px`;
+			this.hudCanvas.style.height = `${height}px`;
+			this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+		}
+
+		if (this.cameraController) {
+			this.cameraController.setViewportSize(width, height);
 		}
 	}
 
-	/**
-	 * 
-	 * @param {PointerEvent} e 
-	 */
-	handleClick(e) {
+	onMouseDown(e) {
+		this.lastPointerWasTouch = false;
+		if (e.button === 0 || e.button === 2) {
+			this.isDragging = true;
+			this.dragButton = e.button;
+			this.lastDragX = e.clientX;
+			this.lastDragY = e.clientY;
+			this.pointerDragDistance = 0;
+		}
+		this.idle = 0;
+	}
+
+	onMouseMove(e) {
+		this.cursorX = e.clientX;
+		this.cursorY = e.clientY;
+		this.idle = 0;
+
+		if (!this.isDragging) return;
+
+		const dx = e.clientX - this.lastDragX;
+		const dy = e.clientY - this.lastDragY;
+		this.lastDragX = e.clientX;
+		this.lastDragY = e.clientY;
+		this.pointerDragDistance += Math.hypot(dx, dy);
+
+		// Dragging with either LMB (0) or RMB (2) rotates the 3D camera angle
+		if (!this.setting_camera3D) {
+			this.setting_camera3D = true;
+			this.cameraController.set3DMode(true);
+		}
+		this.cameraController.rotate(dx, dy);
+	}
+
+	onMouseUp(e) {
+		this.isDragging = false;
+	}
+
+	findBodyAtScreen(clientX, clientY) {
 		let clickedBody = null;
-		let closestDist = this.hoverThreshold; // Click selection radius in pixels
+		let closestDist = this.hoverThreshold;
 
 		for (let body of this.bodyList) {
 			const coords = body.position.screen;
-			let dist = Math.hypot(e.clientX - coords.x, e.clientY - coords.y) - (body.sim.radius / this.metersPerPixel);
+			if (coords.visible === false) continue;
+
+			const scaleFactor = coords.scaleFactor ?? 1.0;
+			const visR = Math.max(body.sim.radius_vis, body.sim.radius_vis_scaled) * scaleFactor;
+			const dist = Math.hypot(clientX - coords.x, clientY - coords.y) - visR;
 			if (dist < closestDist) {
 				closestDist = dist;
 				clickedBody = body;
 			}
 		}
 
+		return clickedBody;
+	}
+
+	enterStrategicMode() {
 		this.cameraPositionTransition = 0;
-		if (clickedBody) {
-			// Dynamically adjust zoom
-			this.focusOnBody(clickedBody);
+		if (this.trackedBody !== null)
+			this.trackedBody.sim.navMark.classList.remove('active');
+		this.trackedBodyElement = null;
+		this.trackedBody = null;
+		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
+
+		this.setting_camera3D = false;
+		this.cameraController.set3DMode(false);
+		this.targetMetersPerPixel = this.systemBroadViewScale;
+
+		const inspectorEl = document.getElementById('inspector');
+		inspectorEl.innerHTML = '';
+	}
+
+	handleClick(e) {
+		if (this.pointerDragDistance > 5) {
+			this.pointerDragDistance = 0;
+			return;
 		}
-		else {
-			// Space clicked: restore system view
-			if (this.trackedBody !== null)
-				this.trackedBody.sim.navMark.classList.remove('active');
-			this.trackedBodyElement = null;
 
-			this.trackedBody = null;
-			
-			this.targetMetersPerPixel = this.systemBroadViewScale;
+		const clickedBody = this.findBodyAtScreen(e.clientX, e.clientY);
 
-			const inspectorEl = document.getElementById('inspector');
-			inspectorEl.innerHTML = '';
+		if (clickedBody) {
+			this.cameraPositionTransition = 0;
+			this.focusOnBody(clickedBody, false);
+		}
+		else if (this.lastPointerWasTouch) {
+			// Tapping on empty space on touchscreen switches to strategic mode
+			this.enterStrategicMode();
 		}
 	}
 
-	focusOnBody(body, refocus = false) {
+	handleDoubleClick(e) {
+		if (e.button !== 0) return;
+
+		const clickedBody = this.findBodyAtScreen(e.clientX, e.clientY);
+		if (!clickedBody) {
+			// Double LMB click on empty space switches to strategic mode
+			this.enterStrategicMode();
+		}
+	}
+
+	focusOnBody(body, fromNavTree = false) {
+		const isAlreadyFocused = (this.trackedBody === body);
+
 		if (this.trackedBodyElement !== null)
 			this.trackedBodyElement.classList.remove('active');
-		
+
 		this.trackedBodyElement = body.sim.navMark;
 		this.trackedBodyElement.classList.add('active');
 
-		if ((this.trackedBody === null) || refocus) {
-			const radius = body instanceof T.Binary
-				? body.primary.sma.as(T.units.Dist.m)
-				: body.radius.as(T.units.Dist.m);
+		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
+		this.setting_camera3D = true;
+		this.cameraController.set3DMode(true);
+
+		const minScreenDim = Math.max(1, Math.min(this.screenWidth, this.screenHeight));
+		const radius = body instanceof T.Binary
+			? body.primary.sma.as(T.units.Dist.m)
+			: body.radius.as(T.units.Dist.m);
+
+		if (isAlreadyFocused) {
+			// Clicking on the already-focused body zooms in until its diameter (2 * radius)
+			// occupies 1/3 of the smaller screen dimension: (2 * R) / mpp = minScreenDim / 3
+			this.targetMetersPerPixel = (6 * radius) / minScreenDim;
+		}
+		else {
+			// Clicking on a new body focuses on it and tracks it
 			const broadScale = body instanceof T.Binary
 				? 1.25
-				: 25;
-			this.targetMetersPerPixel = (2 * radius) / Math.min(this.canvas.width, this.canvas.height) * broadScale;
+				: 12;
+			this.targetMetersPerPixel = (2 * radius) / minScreenDim * broadScale;
 		}
+
 		this.trackedBody = body;
-		
+
 		const inspectorEl = document.getElementById('inspector');
 		inspectorEl.innerHTML = '';
 		inspectorEl.appendChild(body.sim.profile);
@@ -397,43 +556,22 @@ class Renderer {
 			this.warpDisplay.innerText = `${(this.timeMultiplier / timeUnits.Year).toFixed(1)} years/sec`;
 	}
 
-	/**
-	 * 
-	 * @param {MouseEvent} e 
-	 */
-	onMouseMove(e) {
-		this.cursorX = e.clientX;
-		this.cursorY = e.clientY;
-		this.idle = 0;
-	}
-
-	/**
-	 * 
-	 * @param {WheelEvent} e 
-	 */
 	handleWheel(e) {
-		e.preventDefault(); // Prevent standard browser page scrolling
+		e.preventDefault();
 
-		// Zoom by a constant factor per input delta instead of raising the current
-		// scale to a power (which made zoom speed depend on the current depth).
 		let delta = e.deltaY;
-		if (e.deltaMode === 1) delta *= 16; // lines -> pixels
-		else if (e.deltaMode === 2) delta *= this.canvas.clientHeight; // pages -> pixels
+		if (e.deltaMode === 1) delta *= 16;
+		else if (e.deltaMode === 2) delta *= this.canvas.clientHeight;
 		delta = utils.clamp(delta, -100, 100);
 
 		const nextZoom = this.targetMetersPerPixel * Math.exp(delta * 0.002);
 
-		// Boundary constraints
-		const maxZoomIn = 10 * 1000; 
+		const maxZoomIn = 1;
 		const maxZoomOut = this.systemBroadViewScale * 4;
 
 		this.targetMetersPerPixel = utils.clamp(nextZoom, maxZoomIn, maxZoomOut);
 	}
 
-	/**
-	 * Calculates distance between fingers.
-	 * @param {TouchEvent} e 
-	 */
 	getTouchDistance(e) {
 		return Math.hypot(
 			e.touches[0].clientX - e.touches[1].clientX,
@@ -441,43 +579,52 @@ class Renderer {
 		);
 	}
 
-	/**
-	 * @param {TouchEvent} e 
-	 */
 	handleTouchStart(e) {
-		if (e.touches.length === 2) {
+		this.idle = 0;
+		this.lastPointerWasTouch = true;
+		if (e.touches.length === 1) {
+			this.touchPrevX = e.touches[0].clientX;
+			this.touchPrevY = e.touches[0].clientY;
+			this.pointerDragDistance = 0;
+		} else if (e.touches.length === 2) {
 			e.preventDefault();
 			this.touchStartDist = this.getTouchDistance(e);
 		}
 	}
 
-	/**
-	 * @param {TouchEvent} e 
-	 */
 	handleTouchMove(e) {
-		if (e.touches.length > 1) {
+		this.idle = 0;
+		if (e.touches.length === 1) {
+			const x = e.touches[0].clientX;
+			const y = e.touches[0].clientY;
+			const dx = x - this.touchPrevX;
+			const dy = y - this.touchPrevY;
+			this.touchPrevX = x;
+			this.touchPrevY = y;
+			this.pointerDragDistance += Math.hypot(dx, dy);
+
+			if (!this.setting_camera3D) {
+				this.setting_camera3D = true;
+				this.cameraController.set3DMode(true);
+			}
+			this.cameraController.rotate(dx, dy);
+		} else if (e.touches.length === 2) {
 			e.preventDefault();
-		}
+			if (this.touchStartDist > 0) {
+				const currentDist = this.getTouchDistance(e);
+				const distDiff = this.touchStartDist - currentDist;
 
-		if (e.touches.length === 2 && this.touchStartDist > 0) {
-			const currentDist = this.getTouchDistance(e);
-			const distDiff = this.touchStartDist - currentDist;
-
-			// Wheel event emulation 
-			if (Math.abs(distDiff) > 3) {
-				this.handleWheel({
-					preventDefault: () => {},
-					deltaY: distDiff * 1.0
-				});
-				
-				this.touchStartDist = currentDist;
+				if (Math.abs(distDiff) > 3) {
+					this.handleWheel({
+						preventDefault: () => {},
+						deltaY: distDiff * 1.0
+					});
+					this.touchStartDist = currentDist;
+				}
 			}
 		}
 	}
 
-	/**
-	 * @param {TouchEvent} e 
-	 */
 	handleTouchEnd(e) {
 		if (e.touches.length < 2) {
 			this.touchStartDist = 0;
@@ -509,22 +656,23 @@ class Renderer {
 	}
 
 	updateRelativePositions() {
+		const invScale = 1 / this.metersPerPixel;
 		const update = (body) => {
 			body.position.relative = {
 				x: body.position.absolute.x - this.cameraPosition.x,
 				y: body.position.absolute.y - this.cameraPosition.y,
 				z: body.position.absolute.z - this.cameraPosition.z
-			}
+			};
 
-			body.position.screen = {
-				x:  (this.canvas.width / 2) + (body.position.relative.x / this.metersPerPixel),
-				y: (this.canvas.height / 2) - (body.position.relative.y / this.metersPerPixel),
-				z: 0
-			}
+			body.position.screen = this.cameraController.projectToScreen(
+				body.position.relative.x * invScale,
+				body.position.relative.y * invScale,
+				body.position.relative.z * invScale
+			);
 
 			if (body instanceof T.Binary) {
-				update(body.primary, body.position.absolute);
-				update(body.secondary, body.position.absolute);
+				update(body.primary);
+				update(body.secondary);
 			}
 			body.bodies.forEach(child => update(child));
 		};
@@ -533,18 +681,33 @@ class Renderer {
 			update(this.currentSystem.bodies[0]);
 	}
 
-	updateCamera(dT) {
+	updateCamera(dT, simDt = 0) {
 		this.metersPerPixel += (this.targetMetersPerPixel - this.metersPerPixel) * Math.sqrt(dT);
 
 		if (this.trackedBody) {
-			this.targetCameraPosition.x = this.trackedBody.position.absolute.x;
-			this.targetCameraPosition.y = this.trackedBody.position.absolute.y;
-			this.targetCameraPosition.z = this.trackedBody.position.absolute.z;
+			this.targetCameraPosition.x = this.trackedBody.position.absolute.x + this.cameraDragOffset.x;
+			this.targetCameraPosition.y = this.trackedBody.position.absolute.y + this.cameraDragOffset.y;
+			this.targetCameraPosition.z = this.trackedBody.position.absolute.z + this.cameraDragOffset.z;
+
+			if (this.setting_surfaceLock && !this.pause && simDt !== 0) {
+				if (this.trackedBody instanceof T.Binary) {
+					const n = this.trackedBody.primary?.orbit?.n ?? 0;
+					if (Number.isFinite(n) && n !== 0) {
+						this.cameraController.addAzimuthImmediate(simDt * n);
+					}
+				} else if (this.trackedBody.rotationPeriod) {
+					const rotPeriod = this.trackedBody.rotationPeriod.as(T.units.Time.s);
+					if (Number.isFinite(rotPeriod) && rotPeriod !== 0) {
+						const dAzimuth = simDt * (2 * Math.PI / rotPeriod);
+						this.cameraController.addAzimuthImmediate(dAzimuth);
+					}
+				}
+			}
 		}
 		else {
-			this.targetCameraPosition.x = 0;
-			this.targetCameraPosition.y = 0;
-			this.targetCameraPosition.z = 0;
+			this.targetCameraPosition.x = this.cameraDragOffset.x;
+			this.targetCameraPosition.y = this.cameraDragOffset.y;
+			this.targetCameraPosition.z = this.cameraDragOffset.z;
 		}
 
 		this.cameraPositionTransition = this.cameraPositionTransition + Math.sqrt(1 - this.cameraPositionTransition) * dT;
@@ -553,47 +716,32 @@ class Renderer {
 		this.cameraPosition.x += (this.targetCameraPosition.x - this.cameraPosition.x) * this.cameraPositionTransition;
 		this.cameraPosition.y += (this.targetCameraPosition.y - this.cameraPosition.y) * this.cameraPositionTransition;
 		this.cameraPosition.z += (this.targetCameraPosition.z - this.cameraPosition.z) * this.cameraPositionTransition;
+
+		this.cameraController.update();
 	}
 
 	drawGrid() {
-		if (this.idle === this.idleMax)
+		if (this.idle === this.idleMax) {
+			this.gridGroup.visible = false;
 			return;
+		}
 
-		this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
 		const cellSize = 100;
 		const cam_x = (-this.cameraPosition.x / this.metersPerPixel) % cellSize;
-		const cam_y = (this.cameraPosition.y / this.metersPerPixel) % cellSize;
+		const cam_y = (-this.cameraPosition.y / this.metersPerPixel) % cellSize;
 
 		if (this.setting_showGrid) {
-			// Vertical lines
-			for (let i = -Math.ceil(this.canvas.width / cellSize / 2); i <= Math.ceil(this.canvas.width / cellSize / 2); i++) {
-				this.ctx.beginPath();
-				const pos_x = this.canvas.width / 2 + i * cellSize + cam_x;
-				const pos_y1 = -this.canvas.height / 2 + -cellSize + cam_y;
-				const pos_y2 = this.canvas.height + cellSize + cam_y;
-				this.ctx.moveTo(pos_x, pos_y1);
-				this.ctx.lineTo(pos_x, pos_y2);
-				this.ctx.stroke();
-			}
-
-			// Horizontal lines
-			for (let j = -Math.ceil(this.canvas.height / cellSize / 2); j <= Math.ceil(this.canvas.height / cellSize / 2); j++) {
-				this.ctx.beginPath();
-				const pos_x1 = -this.canvas.width / 2 + -cellSize + cam_x;
-				const pos_x2 = this.canvas.width + cellSize + cam_x;
-				const pos_y = this.canvas.height / 2 + j * cellSize + cam_y;
-				this.ctx.moveTo(pos_x1, pos_y);
-				this.ctx.lineTo(pos_x2, pos_y);
-				this.ctx.stroke();
-			}
+			this.gridGroup.visible = true;
+			this.gridGroup.position.set(cam_x, cam_y, 0);
 		}
 		else {
-			// Top bar of short vertical lines
-			for (let i = -Math.ceil(this.canvas.width / cellSize / 2); i <= Math.ceil(this.canvas.width / cellSize / 2); i++) {
+			this.gridGroup.visible = false;
+			this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+			for (let i = -Math.ceil(this.screenWidth / cellSize / 2); i <= Math.ceil(this.screenWidth / cellSize / 2); i++) {
 				this.ctx.beginPath();
-				const pos_x = this.canvas.width / 2 + i * cellSize + cam_x;
-				const pos_y1 = this.canvas.height * 0.050;
-				const pos_y2 = this.canvas.height * 0.075;
+				const pos_x = this.screenWidth / 2 + i * cellSize + cam_x;
+				const pos_y1 = this.screenHeight * 0.050;
+				const pos_y2 = this.screenHeight * 0.075;
 				this.ctx.moveTo(pos_x, pos_y1);
 				this.ctx.lineTo(pos_x, pos_y2);
 				this.ctx.stroke();
@@ -639,22 +787,25 @@ class Renderer {
 		else
 			this.uiElements.forEach(el => { el.classList.remove('hidden'); });
 
-		this.ctx.clearRect(0, 0, this.ctx.canvas.width, this.ctx.canvas.height);
+		this.ctx.clearRect(0, 0, this.screenWidth, this.screenHeight);
 		
 		this.updateAbsolutePositions();
-		this.updateCamera(realDt);
+		this.updateCamera(realDt, simDt * (!this.pause));
 		this.updateRelativePositions();
 		
 		this.drawGrid();
 		this.updateCellScaleHint();
 
-		let closestDist = this.hoverThreshold; // Click selection radius in pixels
+		let closestDist = this.hoverThreshold;
 		let hoveredBody = null;
 
 		for (let body of this.bodyList) {
 			body.sim.hover = false;
 			const coords = body.position.screen;
-			let dist = Math.hypot(this.cursorX - coords.x, this.cursorY - coords.y) - body.sim.radius_vis;
+			if (coords.visible === false) continue;
+
+			const scaleFactor = coords.scaleFactor ?? 1.0;
+			const dist = Math.hypot(this.cursorX - coords.x, this.cursorY - coords.y) - body.sim.radius_vis * scaleFactor;
 			body.sim.cursorDist = dist;
 			if (dist < closestDist) {
 				closestDist = dist;
@@ -666,10 +817,11 @@ class Renderer {
 
 		if (this.currentSystem !== null) {
 			this.bodyList.forEach(body => { body.updateVisualState(); });
-			// Draw all overlays first so later bodies' orbits/fields never cover earlier bodies.
 			this.bodyList.forEach(body => { body.drawOverlays(); });
 			this.bodyList.forEach(body => { body.drawBody(); });
 		}
+
+		this.webgl.render(this.scene, this.cameraController.activeCamera);
 	}
 }
 

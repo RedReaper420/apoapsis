@@ -1,60 +1,82 @@
 
+import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
 export default function drawOrbit() {
+	const rend = this.renderer;
+	const b3d = rend.getBody3D(this);
+
 	if (this.parentBody === null)
 		return;
-	
-	const rend = this.renderer;
-	const ctx = rend.ctx;
 
 	const a_px = this.orbit.a / rend.metersPerPixel;
-	
-	if (a_px < 0.5) return;
+	const visible = (rend.setting_drawTrails === 1) && (a_px >= 0.5);
 
-	const color = utils.parseColor(this.color);
-	for (const c in color) {
-		color[c] = Math.round(Math.pow(Math.max(1, color[c]) / 255, 1/2) * 255);
+	if (!visible) {
+		if (b3d.orbitLine) b3d.orbitLine.visible = false;
+		return;
 	}
-	ctx.strokeStyle = `rgba(${color.r}, ${color.g}, ${color.b}, 0.5)`;
-	ctx.lineWidth = 1;
-	
-	ctx.beginPath();
-	const segments = utils.clamp(Math.ceil(Math.PI * Math.sqrt(a_px)), 72, 1440 * (1 + 3 * (rend.trackedBody === this)));
-	const parent = this.parentBody;
-	for (let i = 0; i <= segments; i++) {
-		const nu = (i / segments) * 2 * Math.PI;
-		const pos = getPositionAtTrueAnomaly(nu, this.orbit);
 
-		const screenX = parent.position.screen.x + pos.x / rend.metersPerPixel;
-		const screenY = parent.position.screen.y - pos.y / rend.metersPerPixel;
+	const segments = 360;
 
-		if (i === 0) {
-			ctx.moveTo(screenX, screenY);
-		} else {
-			ctx.lineTo(screenX, screenY);
+	if (!b3d.orbitLine) {
+		const positions = new Float32Array(segments * 3);
+		for (let i = 0; i < segments; i++) {
+			const nu = (i / segments) * 2 * Math.PI;
+			const pos = getPositionAtTrueAnomaly(nu, this.orbit);
+			positions[i * 3]     = pos.x;
+			positions[i * 3 + 1] = pos.y;
+			positions[i * 3 + 2] = pos.z;
 		}
+
+		const geo = new THREE.BufferGeometry();
+		geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+
+		const color = utils.parseColor(this.color);
+		for (const c in color) {
+			color[c] = Math.round(Math.pow(Math.max(1, color[c]) / 255, 0.5) * 255);
+		}
+
+		const mat = new THREE.LineBasicMaterial({
+			color: new THREE.Color(color.r / 255, color.g / 255, color.b / 255),
+			transparent: true,
+			opacity: 0.5,
+			depthWrite: false
+		});
+
+		const line = new THREE.LineLoop(geo, mat);
+		line.frustumCulled = false;
+		b3d.orbitLine = line;
+		rend.orbitGroup.add(line);
 	}
 
-	ctx.stroke();
+	b3d.orbitLine.visible = true;
+	const parentRel = this.parentBody.position.relative;
+	const invScale = 1 / rend.metersPerPixel;
+
+	b3d.orbitLine.position.set(
+		parentRel.x * invScale,
+		parentRel.y * invScale,
+		(parentRel.z ?? 0) * invScale
+	);
+	b3d.orbitLine.scale.setScalar(invScale);
 }
 
 /**
- * @param {number} nu 
- * @param {T.Orbit} orbit 
- * @returns 
+ * @param {number} nu
+ * @param {T.Orbit} orbit
  */
 function getPositionAtTrueAnomaly(nu, orbit) {
 	const r = (orbit.a * (1 - orbit.e ** 2)) / (1 + orbit.e * Math.cos(nu));
-	
+
 	const xOrb = r * Math.cos(nu);
 	const yOrb = r * Math.sin(nu);
-	
+
 	const cosW = Math.cos(orbit.w), sinW = Math.sin(orbit.w);
 	const cosI = Math.cos(orbit.i), sinI = Math.sin(orbit.i);
 	const cosO = Math.cos(orbit.Omega), sinO = Math.sin(orbit.Omega);
-	
+
 	const Px = cosW * cosO - sinW * cosI * sinO;
 	const Py = cosW * sinO + sinW * cosI * cosO;
 	const Pz = sinW * sinI;
@@ -69,3 +91,4 @@ function getPositionAtTrueAnomaly(nu, orbit) {
 		z: xOrb * Pz + yOrb * Qz
 	};
 }
+

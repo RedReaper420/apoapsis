@@ -119,6 +119,18 @@ body::before {
 
 #simCanvas {
 	touch-action: none;
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 0;
+}
+
+#hudCanvas {
+	pointer-events: none;
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 1;
 }
 
 /* UI class (for fade out) */
@@ -142,6 +154,7 @@ body::before {
 
 .bar {
 	position: absolute;
+	z-index: 4;
 
 	display: flex;
 	flex-direction: row;
@@ -212,6 +225,7 @@ body::before {
 
 	position: absolute;
 	top: 50%;
+	z-index: 2;
 
 	display: flex;
 	flex-direction: column;
@@ -574,6 +588,7 @@ tr:nth-of-type(2n) {
 #generatorSettings {
 	position: absolute;
 	top: 0;
+	z-index: 3;
 	overflow: hidden;
 
 	width: 100%;

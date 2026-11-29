@@ -30,3 +30,8 @@ This project incorporates components from the following open-source projects and
 
 * **Event Bus**
   * **Author:** Mohsen Fallahnejad (GitHub: [@mohsenfallahnjd](https://github.com/mohsenfallahnjd))
+
+* **Three.js**
+  * **Authors:** Ricardo Cabello (mrdoob) and Three.js contributors
+  * **License:** MIT License
+  * **Source:** https://github.com/mrdoob/three.js

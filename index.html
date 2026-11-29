@@ -91,6 +91,8 @@
 		</div>
 		
 		<div class="group">
+			<span class="tooltip btn"><button class="toggle" name="setting_surfaceLock">🔒</button><span class="tooltiptext">Surface lock: locks camera orbit to the tracked body's rotation.</span></span>
+
 			<span class="tooltip btn"><button class="toggle on" name="setting_enableLighting">🌗</button><span class="tooltiptext">Toggles the shading of planets.</span></span>
 
 			<span class="tooltip btn"><button class="toggle on" name="setting_applyHDR">💡</button><span class="tooltiptext">Toggles the increasing of brightness for dim light.</span></span>
@@ -234,6 +236,7 @@
 	</dialog>
 	
 	<canvas id="simCanvas"></canvas>
+	<canvas id="hudCanvas"></canvas>
 
 	<!-- Inspector templates -->
 
@@ -812,12 +815,10 @@
 					<th>Eccentricity</th>
 					<td><span id="eccentricity"></span></td>
 				</tr>
-				<!--
 				<tr>
 					<th>Inclination</th>
-					<td><span id="inclination"></span>°</td>
+					<td><span id="inclination"></span></td>
 				</tr>
-				-->
 				<tr>
 					<th>Retrograde orbit</th>
 					<td><span id="retrogradeOrbit"></span></td>
@@ -826,12 +827,10 @@
 					<th>Arg. of periapsis</th>
 					<td><span id="argOfPeriapsis"></span></td>
 				</tr>
-				<!--
 				<tr>
 					<th>Longitude of the ascending node</th>
 					<td><span id="longAscNode"></span></td>
 				</tr>
-				-->
 			</table>
 		</details>
 	</template>

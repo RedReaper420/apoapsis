@@ -6,14 +6,19 @@ export default function drawBarycenter() {
 		return;
 
 	const coords = this.position.screen;
+	if (coords.visible === false)
+		return;
+
 	const rend = this.renderer;
-	const ctx = rend.bodyCtx;
-	
-	const visualRadius = Math.max(this.sim.radius_vis, this.sim.radius_vis_scaled);
-	
+	const ctx = rend.ctx;
+
+	const scaleFactor = coords.scaleFactor ?? 1.0;
+	const visualRadius = Math.max(this.sim.radius_vis, this.sim.radius_vis_scaled) * scaleFactor;
+
 	ctx.beginPath();
-		ctx.arc(coords.x, coords.y, visualRadius, 0, Math.PI * 2);
+		ctx.arc(coords.x, coords.y, Math.max(1.5, visualRadius), 0, Math.PI * 2);
 	ctx.closePath();
 	ctx.fillStyle = 'rgba(255,255,255,0.5)';
 	ctx.fill();
 }
+

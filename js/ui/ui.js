@@ -304,6 +304,7 @@ function handleButtonClick(button) {
 
 		case 'pause':
 			button.innerHTML = button.classList.contains('on') ? '▶️' : '⏸️';
+		case 'setting_surfaceLock':
 		case 'setting_enableLighting':
 		case 'setting_applyHDR':
 		case 'setting_showMagnetospheres':

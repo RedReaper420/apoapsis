@@ -129,6 +129,13 @@ export default function generateOrbitSection(body) {
 	eccentricity.innerText = body.orbit.e.toPrecision(2);
 	//#endregion
 
+	//#region | Inclination
+	const inclination = orbit.querySelector('#inclination');
+	if (inclination) {
+		inclination.innerText = utils.radToDeg(body.orbit.i).toFixed(2) + '°';
+	}
+	//#endregion
+
 	//#region | Retrograde orbit
 	const retrogradeOrbit = orbit.querySelector('#retrogradeOrbit');
 	retrogradeOrbit.innerText = body instanceof T.Planet
@@ -144,10 +151,10 @@ export default function generateOrbitSection(body) {
 	//#endregion
 
 	//#region | Long. of asc. node
-	/*
 	const longAscNode = orbit.querySelector('#longAscNode');
-	longAscNode.innerText = utils.radToDeg(body.orbit.Omega).toFixed(2) + '°';
-	*/
+	if (longAscNode) {
+		longAscNode.innerText = utils.radToDeg(body.orbit.Omega).toFixed(2) + '°';
+	}
 	//#endregion
 	
 	// ---

@@ -2,19 +2,16 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
+/**
+ * Calculates 3D lighting sources (up to 4 stars) for a planet and updates its shader uniforms
+ * and average illumination (sim.lum_avg).
+ */
 export default function drawLighting() {
 	if (!(this instanceof T.Planet))
 		return;
-	
-	if (this.sim.radius_vis < 0.05)
-		return;
 
-	const coords = this.position.screen;
 	const rend = this.renderer;
-
-	const ctx = rend.bodyCtx;
-	const shdctx = rend.shadowCtx;
-	const litctx = rend.lightCtx;
+	const b3d = rend.getBody3D(this);
 
 	// Getting the list of stars (light sources)
 	const stars = [];
@@ -22,7 +19,7 @@ export default function drawLighting() {
 	if (parentStar instanceof T.BinaryStar) {
 		stars.push(parentStar.primary, parentStar.secondary);
 	}
-	else {
+	else if (parentStar) {
 		if (parentStar.parentBody instanceof T.BinaryStar) {
 			stars.push(parentStar, parentStar.parentBody.primary, parentStar.parentBody.secondary);
 		}
@@ -30,135 +27,88 @@ export default function drawLighting() {
 			stars.push(parentStar);
 		}
 	}
-	
-	shdctx.clearRect(0, 0, shdctx.canvas.width, shdctx.canvas.height);
 
-	if (this instanceof T.Binary) {
-		shdctx.strokeStyle = 'white';
-		shdctx.lineWidth = 5;
-		shdctx.stroke();
-	}
-	else {
-		shdctx.save();
-			shdctx.drawImage(rend.bodyCanvas, 0, 0);
-			shdctx.globalCompositeOperation = 'source-in';
-			shdctx.fillStyle = rend.setting_enableLighting
-				? `hsl(0,0%,10%)`
-				: 'white';
-			shdctx.fillRect(0, 0, shdctx.canvas.width, shdctx.canvas.height);
-		shdctx.restore();
-	}
-	
-	litctx.clearRect(0, 0, litctx.canvas.width, litctx.canvas.height);
+	let lum_avg = 0;
+	const starData = [];
 
-	litctx.save();
-		litctx.globalCompositeOperation = 'lighter';
-		let lum_avg = 0;
-		
-		stars.forEach(star => { 
-			lum_avg += drawLightCone(litctx, star, this); 
+	for (let i = 0; i < stars.length && i < 4; i++) {
+		const star = stars[i];
+		if (!star || !star.position?.absolute) continue;
+
+		const illum = calculateStarIllumination(star, this);
+		lum_avg += illum.visualIntensity;
+
+		const dx = star.position.absolute.x - this.position.absolute.x;
+		const dy = star.position.absolute.y - this.position.absolute.y;
+		const dz = (star.position.absolute.z ?? 0) - (this.position.absolute.z ?? 0);
+		const len = Math.hypot(dx, dy, dz) || 1;
+
+		const sc = utils.parseColor(star.color);
+		starData.push({
+			dirX: dx / len,
+			dirY: dy / len,
+			dirZ: dz / len,
+			r: sc.r / 255,
+			g: sc.g / 255,
+			b: sc.b / 255,
+			intensity: illum.visualIntensity
 		});
+	}
+
+	if (stars.length > 0) {
 		lum_avg /= stars.length;
-		this.sim.lum_avg = lum_avg;
+	} else {
+		lum_avg = 1.0;
+	}
+	this.sim.lum_avg = lum_avg;
+	b3d.starLights = starData;
 
-		litctx.globalCompositeOperation = 'destination-in';
-		litctx.drawImage(rend.shadowCanvas, 0, 0);
-	litctx.restore();
-	
-	shdctx.save();
-		shdctx.globalCompositeOperation = 'lighter';
-		shdctx.drawImage(rend.lightCanvas, 0, 0);
+	// Update planet shader uniforms if planet mesh exists
+	if (b3d.planetMat) {
+		const uniforms = b3d.planetMat.uniforms;
+		uniforms.uEnableLighting.value = Boolean(rend.setting_enableLighting);
+		uniforms.uStarCount.value = starData.length;
 
-		if (this.glowColor.endsWith('00') === false) {
-			const glowGrad = shdctx.createRadialGradient(
-				coords.x, coords.y, 0,
-				coords.x, coords.y, this.sim.radius_vis
-			);
-			
-			const color = utils.parseColor(this.glowColor);
-
-			glowGrad.addColorStop(0.0, `rgba(255, 255, 127, ${color.a/255}`);
-			glowGrad.addColorStop(0.6, `rgba(${color.r * 1.2}, ${color.g * 1.2}, ${(color.r + color.g) / 4}, ${color.a/255})`);
-			glowGrad.addColorStop(1.0, `rgba(${color.r}, ${color.g}, 0, ${color.a/255})`);
-
-			shdctx.beginPath();
-			shdctx.arc(coords.x, coords.y, this.sim.radius_vis, 0, Math.PI * 2);
-			shdctx.fillStyle = glowGrad;
-			shdctx.fill();
+		for (let i = 0; i < 4; i++) {
+			if (i < starData.length) {
+				const s = starData[i];
+				uniforms.uStarDirs.value[i].set(s.dirX, s.dirY, s.dirZ);
+				uniforms.uStarColors.value[i].set(s.r, s.g, s.b);
+				uniforms.uStarIntensities.value[i] = s.intensity;
+			} else {
+				uniforms.uStarIntensities.value[i] = 0;
+			}
 		}
-	shdctx.restore();
-	
-	
-	ctx.save();
-		ctx.globalCompositeOperation = 'multiply';
-		ctx.drawImage(rend.shadowCanvas, 0, 0);
-	ctx.restore();
-}
 
-function drawLightCone(ctx, star, planet) {
-	const alpha = calculateStarIllumination(star, planet).visualIntensity;
-	const angle = Math.atan2(
-		star.position.screen.y - planet.position.screen.y,
-		star.position.screen.x - planet.position.screen.x
-	);
-
-	const lightDirX = Math.cos(angle + Math.PI);
-  	const lightDirY = Math.sin(angle + Math.PI);
-	
-	const grad = ctx.createLinearGradient(
-		planet.position.screen.x + lightDirX, 
-		planet.position.screen.y + lightDirY,
-		planet.position.screen.x - lightDirX * planet.sim.radius_atm_vis, 
-		planet.position.screen.y - lightDirY * planet.sim.radius_atm_vis
-	);
-
-	const starColor = utils.parseColor(star.color);
-  
-	const dayColor   = `rgba(${starColor.r}, ${starColor.g}, ${starColor.b}, ${alpha})`;
-	const termColor  = `rgba(${starColor.r}, ${starColor.g}, ${starColor.b}, ${alpha * 0.5})`;
-	const nightColor = `rgba(${starColor.r}, ${starColor.g}, ${starColor.b}, 0)`;
-
-	grad.addColorStop(1.0, dayColor);
-	grad.addColorStop(0.5, termColor);
-	grad.addColorStop(0.0, nightColor);
-	
-	ctx.beginPath();
-		ctx.arc(
-			planet.position.screen.x, planet.position.screen.y, 
-			planet.sim.radius_atm_vis, 
-			angle - Math.PI/2, angle + Math.PI/2, 
-			false
-		);
-		ctx.fillStyle = grad;
-		ctx.fill();
-	ctx.closePath();
-
-	return alpha;
+		if (this.glowColor && !this.glowColor.endsWith('00')) {
+			const gc = utils.parseColor(this.glowColor);
+			uniforms.uGlowColor.value.set(gc.r / 255, gc.g / 255, gc.b / 255, gc.a / 255);
+		} else {
+			uniforms.uGlowColor.value.set(0, 0, 0, 0);
+		}
+	}
 }
 
 /**
- * 
- * @param {T.Star} star 
- * @param {T.Planet} planet 
- * @returns {{ 
- * 		alpha: number, 
- * 		rawIntensity: number 
- * }}
+ * @param {T.Star} star
+ * @param {T.Planet} planet
  */
-function calculateStarIllumination(star, planet) {
+export function calculateStarIllumination(star, planet) {
 	const dx = planet.position.absolute.x - star.position.absolute.x;
 	const dy = planet.position.absolute.y - star.position.absolute.y;
-	const distanceMeters = Math.hypot(dx, dy);
-	
+	const dz = (planet.position.absolute.z ?? 0) - (star.position.absolute.z ?? 0);
+	const distanceMeters = Math.hypot(dx, dy, dz);
+
 	const AU_IN_METERS = 149597870700;
 	const distAU = Math.max(0.01, distanceMeters / AU_IN_METERS);
-	
+
 	const hdr = planet.renderer.setting_applyHDR;
 	const rawIntensity = star.luminosity / (distAU ** 2);
-	const visualIntensity = Math.min(1.0, hdr ? Math.pow(rawIntensity, 1/5) : rawIntensity); // HDR
+	const visualIntensity = Math.min(1.0, hdr ? Math.pow(rawIntensity, 1 / 5) : rawIntensity);
 
 	return {
-		visualIntensity: visualIntensity,
-		rawIntensity: rawIntensity
+		visualIntensity,
+		rawIntensity
 	};
 }
+
