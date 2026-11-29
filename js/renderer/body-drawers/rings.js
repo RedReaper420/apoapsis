@@ -1,11 +1,14 @@
 
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
+import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms, applyShadowUniforms } from "./shadows.js";
 
 const RING_VERTEX_SHADER = `
 	varying vec3 vLocalPos;
+	varying vec3 vRelScenePos;
 	void main() {
 		vLocalPos = position;
+		vRelScenePos = mat3(modelMatrix) * position;
 		gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
 	}
 `;
@@ -14,11 +17,17 @@ const RING_FRAGMENT_SHADER = `
 	uniform vec3 uBaseColor;
 	uniform float uInnerRadius;
 	uniform float uOuterRadius;
-	uniform float uPlanetRadius;
 	uniform bool uEnableLighting;
-	uniform vec3 uStarDir;
+	uniform int uStarCount;
+	uniform vec3 uStarDirs[4];
+	uniform vec3 uStarColors[4];
+	uniform float uStarIntensities[4];
+	${SHADOW_GLSL_UNIFORMS}
 
 	varying vec3 vLocalPos;
+	varying vec3 vRelScenePos;
+
+	${SHADOW_GLSL_FUNCTIONS}
 
 	float ringProfile(float t) {
 		if (t <= 0.0 || t >= 1.0) return 0.0;
@@ -39,18 +48,19 @@ const RING_FRAGMENT_SHADER = `
 		// Fine concentric ringlet variation
 		alpha *= 0.88 + 0.12 * sin(t * 95.0);
 
-		float shadow = 1.0;
-		if (uEnableLighting && length(uStarDir) > 0.01) {
-			vec3 sDir = normalize(uStarDir);
-			float along = dot(vLocalPos, sDir);
-			if (along < 0.0) {
-				vec3 perp = vLocalPos - sDir * along;
-				float distToAxis = length(perp);
-				shadow = mix(0.15, 1.0, smoothstep(uPlanetRadius * 0.85, uPlanetRadius * 1.08, distToAxis));
+		vec3 finalLight = vec3(1.0);
+		if (uEnableLighting) {
+			vec3 accumLight = vec3(0.12);
+			for (int i = 0; i < 4; i++) {
+				if (i >= uStarCount) break;
+				vec3 lHat = normalize(uStarDirs[i]);
+				float starVis = evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i]);
+				accumLight += uStarColors[i] * (uStarIntensities[i] * starVis);
 			}
+			finalLight = min(vec3(1.25), accumLight);
 		}
 
-		gl_FragColor = vec4(uBaseColor * shadow, alpha);
+		gl_FragColor = vec4(uBaseColor * finalLight, alpha);
 	}
 `;
 
@@ -87,9 +97,12 @@ export default function drawRings() {
 					uBaseColor: { value: new THREE.Vector3(0.8, 0.88, 0.95) },
 					uInnerRadius: { value: ratio },
 					uOuterRadius: { value: 1.0 },
-					uPlanetRadius: { value: 0.4 },
 					uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
-					uStarDir: { value: new THREE.Vector3(1, 0, 0) }
+					uStarCount: { value: 1 },
+					uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
+					uStarColors: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },
+					uStarIntensities: { value: [1.0, 0.0, 0.0, 0.0] },
+					...createShadowUniforms()
 				}
 			});
 
@@ -103,25 +116,32 @@ export default function drawRings() {
 	}
 
 	b3d.ringGroup.visible = true;
-	const lighting = rend.setting_enableLighting ? Math.min(1.0, Math.max(0.12, this.sim.lum_avg ?? 1.0)) : 1.0;
-	const rPlanetVis = Math.max(0.05, this.sim.radius_vis, this.sim.radius_vis_scaled);
-	const star0 = b3d.starLights?.[0];
+	const starData = b3d.starLights || [];
 
 	for (const item of b3d.ringMeshes) {
 		const outerPx = item.outerM / rend.metersPerPixel;
 		item.mesh.scale.setScalar(Math.max(0.01, outerPx));
 
-		const albedo = (0.5 * item.ring.albedo + 0.25) * lighting;
-		item.mat.uniforms.uBaseColor.value.set(
+		const albedo = 0.5 * item.ring.albedo + 0.25;
+		const uniforms = item.mat.uniforms;
+		uniforms.uBaseColor.value.set(
 			(200 * albedo) / 255,
 			(220 * albedo) / 255,
 			(240 * albedo) / 255
 		);
-		item.mat.uniforms.uPlanetRadius.value = rPlanetVis / Math.max(0.01, outerPx);
-		item.mat.uniforms.uEnableLighting.value = Boolean(rend.setting_enableLighting);
-		if (star0) {
-			item.mat.uniforms.uStarDir.value.set(star0.dirX, star0.dirY, star0.dirZ);
+		uniforms.uEnableLighting.value = Boolean(rend.setting_enableLighting);
+		uniforms.uStarCount.value = starData.length;
+		for (let i = 0; i < 4; i++) {
+			if (i < starData.length) {
+				const s = starData[i];
+				uniforms.uStarDirs.value[i].set(s.dirX, s.dirY, s.dirZ);
+				uniforms.uStarColors.value[i].set(s.r, s.g, s.b);
+				uniforms.uStarIntensities.value[i] = s.intensity;
+			} else {
+				uniforms.uStarIntensities.value[i] = 0;
+			}
 		}
+		applyShadowUniforms(uniforms, b3d.shadowData, true, false);
 	}
 }
 

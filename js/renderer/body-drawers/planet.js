@@ -2,6 +2,7 @@
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms } from "./shadows.js";
 
 let sharedSphereGeo = null;
 function getPlanetGeometry() {
@@ -17,11 +18,13 @@ const PLANET_VERTEX_SHADER = `
 	varying vec2 vUv;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
+	varying vec3 vRelScenePos;
 
 	void main() {
 		vUv = uv;
 		// Since scale is uniform, mat3(modelMatrix) * normal preserves direction
 		vWorldNormal = normalize(mat3(modelMatrix) * normal);
+		vRelScenePos = mat3(modelMatrix) * position;
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -38,10 +41,14 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform vec3 uStarColors[4];
 	uniform float uStarIntensities[4];
 	uniform vec4 uGlowColor;
+	${SHADOW_GLSL_UNIFORMS}
 
 	varying vec2 vUv;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
+	varying vec3 vRelScenePos;
+
+	${SHADOW_GLSL_FUNCTIONS}
 
 	void main() {
 		vec3 surfaceColor = uHasMap ? texture2D(uMap, vUv).rgb : uBaseColor;
@@ -55,10 +62,14 @@ const PLANET_FRAGMENT_SHADER = `
 
 			for (int i = 0; i < 4; i++) {
 				if (i >= uStarCount) break;
-				float ndotl = dot(normal, normalize(uStarDirs[i]));
+				vec3 lHat = normalize(uStarDirs[i]);
+				float ndotl = dot(normal, lHat);
 				// Soft terminator matching the original linear gradient across the hemisphere
 				float diff = smoothstep(-0.22, 0.85, ndotl);
-				accumLight += uStarColors[i] * (uStarIntensities[i] * diff);
+				float starVis = diff > 0.0001
+					? evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i])
+					: 1.0;
+				accumLight += uStarColors[i] * (uStarIntensities[i] * diff * starVis);
 			}
 			finalLight = min(vec3(1.35), accumLight);
 		}
@@ -109,7 +120,8 @@ export default function drawPlanet(simTime = 0) {
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
 				uStarColors: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },
 				uStarIntensities: { value: [1.0, 0.0, 0.0, 0.0] },
-				uGlowColor: { value: new THREE.Vector4(0, 0, 0, 0) }
+				uGlowColor: { value: new THREE.Vector4(0, 0, 0, 0) },
+				...createShadowUniforms()
 			}
 		});
 

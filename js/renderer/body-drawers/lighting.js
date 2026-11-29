@@ -1,6 +1,7 @@
 
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { computeShadowData, applyShadowUniforms } from "./shadows.js";
 
 /**
  * Calculates 3D lighting sources (up to 4 stars) for a planet and updates its shader uniforms
@@ -15,16 +16,22 @@ export default function drawLighting() {
 
 	// Getting the list of stars (light sources)
 	const stars = [];
+	const addStar = (s) => {
+		if (s && !stars.includes(s)) stars.push(s);
+	};
 	const parentStar = this.genData.parentStar;
 	if (parentStar instanceof T.BinaryStar) {
-		stars.push(parentStar.primary, parentStar.secondary);
+		addStar(parentStar.primary);
+		addStar(parentStar.secondary);
 	}
 	else if (parentStar) {
 		if (parentStar.parentBody instanceof T.BinaryStar) {
-			stars.push(parentStar, parentStar.parentBody.primary, parentStar.parentBody.secondary);
+			addStar(parentStar);
+			addStar(parentStar.parentBody.primary);
+			addStar(parentStar.parentBody.secondary);
 		}
 		else {
-			stars.push(parentStar);
+			addStar(parentStar);
 		}
 	}
 
@@ -45,6 +52,8 @@ export default function drawLighting() {
 
 		const sc = utils.parseColor(star.color);
 		starData.push({
+			star,
+			distMeters: len,
 			dirX: dx / len,
 			dirY: dy / len,
 			dirZ: dz / len,
@@ -62,6 +71,9 @@ export default function drawLighting() {
 	}
 	this.sim.lum_avg = lum_avg;
 	b3d.starLights = starData;
+	b3d.shadowData = rend.setting_enableLighting
+		? computeShadowData(this, starData, rend)
+		: null;
 
 	// Update planet shader uniforms if planet mesh exists
 	if (b3d.planetMat) {
@@ -79,6 +91,8 @@ export default function drawLighting() {
 				uniforms.uStarIntensities.value[i] = 0;
 			}
 		}
+
+		applyShadowUniforms(uniforms, b3d.shadowData, false, true);
 
 		if (this.glowColor && !this.glowColor.endsWith('00')) {
 			const gc = utils.parseColor(this.glowColor);

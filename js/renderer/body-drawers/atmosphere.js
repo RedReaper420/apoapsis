@@ -2,6 +2,7 @@
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms, applyShadowUniforms } from "./shadows.js";
 
 const GAS_COLORS = Object.freeze({
 	H2:   Object.freeze({ r: 200, g: 210, b: 230, a: 0.15 }),
@@ -35,9 +36,11 @@ function getAtmGeometry() {
 const ATM_VERTEX_SHADER = `
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
+	varying vec3 vRelScenePos;
 
 	void main() {
 		vWorldNormal = normalize(mat3(modelMatrix) * normal);
+		vRelScenePos = mat3(modelMatrix) * position;
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -52,9 +55,13 @@ const ATM_FRAGMENT_SHADER = `
 	uniform int uStarCount;
 	uniform vec3 uStarDirs[4];
 	uniform float uStarIntensities[4];
+	${SHADOW_GLSL_UNIFORMS}
 
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
+	varying vec3 vRelScenePos;
+
+	${SHADOW_GLSL_FUNCTIONS}
 
 	void main() {
 		vec3 normal = normalize(vWorldNormal);
@@ -81,9 +88,13 @@ const ATM_FRAGMENT_SHADER = `
 			float accum = 0.12;
 			for (int i = 0; i < 4; i++) {
 				if (i >= uStarCount) break;
-				float ndotl = dot(normal, normalize(uStarDirs[i]));
+				vec3 lHat = normalize(uStarDirs[i]);
+				float ndotl = dot(normal, lHat);
 				float diff = smoothstep(-0.35, 0.75, ndotl);
-				accum += uStarIntensities[i] * diff;
+				float starVis = diff > 0.0001
+					? evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i])
+					: 1.0;
+				accum += uStarIntensities[i] * diff * starVis;
 			}
 			lightFactor = min(1.2, accum);
 		}
@@ -132,7 +143,8 @@ export default function drawAtmosphereClouds() {
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uStarCount: { value: 1 },
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
-				uStarIntensities: { value: [1.0, 0.0, 0.0, 0.0] }
+				uStarIntensities: { value: [1.0, 0.0, 0.0, 0.0] },
+				...createShadowUniforms()
 			}
 		});
 
@@ -162,5 +174,6 @@ export default function drawAtmosphereClouds() {
 			uniforms.uStarIntensities.value[i] = 0;
 		}
 	}
+	applyShadowUniforms(uniforms, b3d.shadowData, false, true);
 }
 
