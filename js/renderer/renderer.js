@@ -734,19 +734,6 @@ class Renderer {
 			this.gridGroup.visible = true;
 			this.gridGroup.position.set(cam_x, cam_y, 0);
 		}
-		else {
-			this.gridGroup.visible = false;
-			this.ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-			for (let i = -Math.ceil(this.screenWidth / cellSize / 2); i <= Math.ceil(this.screenWidth / cellSize / 2); i++) {
-				this.ctx.beginPath();
-				const pos_x = this.screenWidth / 2 + i * cellSize + cam_x;
-				const pos_y1 = this.screenHeight * 0.050;
-				const pos_y2 = this.screenHeight * 0.075;
-				this.ctx.moveTo(pos_x, pos_y1);
-				this.ctx.lineTo(pos_x, pos_y2);
-				this.ctx.stroke();
-			}
-		}
 	}
 
 	updateCellScaleHint() {
