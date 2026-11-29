@@ -32,7 +32,7 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 - Astrophysics-based seeded procedural generation of systems of main-sequence stars and planets (from tiny moons to brown dwarfs).
 - Configurable generation parameters (star properties, planetary migration simulation regimes, etc.)
-- Interactive 2D top-down visualization with time warp.
+- Interactive 3D visualization with time warp.
 - Detailed body properties inspector.
 - Scriptable generation filter.
 - Saving & loading of systems and settings in JSON files.
