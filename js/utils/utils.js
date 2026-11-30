@@ -137,17 +137,119 @@ export function radToDeg(rad){
 }
 
 /**
- * Calculates a unit 3D rotation axis vector from axial tilt (obliquity) and azimuth angles.
- * @param {number} [axialTilt=0] - Axial tilt in radians [0, PI].
- * @param {number} [azimuth=0] - Tilt azimuth in radians [0, 2*PI).
+ * Rotates a 3D vector from a local frame whose reference normal is +Z (0, 0, 1)
+ * into the world frame aligned with the given unit normal vector.
+ * @param {{ x: number, y: number, z: number }} vec
+ * @param {{ x: number, y: number, z: number }} [normal={ x: 0, y: 0, z: 1 }]
  * @returns {{ x: number, y: number, z: number }}
  */
-export function calculateRotationAxis(axialTilt = 0, azimuth = 0) {
+export function rotateFromZAxis(vec, normal = { x: 0, y: 0, z: 1 }) {
+	const x = vec?.x ?? 0;
+	const y = vec?.y ?? 0;
+	const z = vec?.z ?? 0;
+
+	let nx = normal?.x ?? 0;
+	let ny = normal?.y ?? 0;
+	let nz = normal?.z ?? 1;
+
+	const len = Math.hypot(nx, ny, nz);
+	if (len < 1e-12) {
+		return { x, y, z };
+	}
+	nx /= len;
+	ny /= len;
+	nz /= len;
+
+	if (nz <= -0.999999) {
+		return { x: x, y: -y, z: -z };
+	}
+
+	const k = 1 / (1 + nz);
+	const d = nx * x + ny * y;
+	const c = z - k * d;
+
+	return {
+		x: x + nx * c,
+		y: y + ny * c,
+		z: nz * z - d
+	};
+}
+
+/**
+ * Returns the prograde-hemisphere unit normal of a body's equatorial plane in world space.
+ * Retrograde spin is encoded by the sign of rotationPeriod (axialTilt > PI / 2), so the
+ * geometric equatorial plane normal in the upper orbital hemisphere is negated when retrograde.
+ * @param {T.Body|null|undefined} body
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function getEquatorialNormal(body) {
+	if (!body || !body.rotationAxis) {
+		return { x: 0, y: 0, z: 1 };
+	}
+
+	const isRetrograde = (typeof body.axialTilt === 'number')
+		? body.axialTilt > Math.PI / 2
+		: (body.rotationPeriod?.value ?? 1) < 0;
+	const sign = isRetrograde ? -1 : 1;
+
+	let ax = (body.rotationAxis.x ?? 0) * sign;
+	let ay = (body.rotationAxis.y ?? 0) * sign;
+	let az = (body.rotationAxis.z ?? 1) * sign;
+
+	const len = Math.hypot(ax, ay, az);
+	if (len < 1e-12) {
+		return { x: 0, y: 0, z: 1 };
+	}
+
+	return {
+		x: ax / len,
+		y: ay / len,
+		z: az / len
+	};
+}
+
+/**
+ * Calculates the unit normal vector of a body's orbital plane in world space,
+ * where the orbit's inclination is defined relative to its parent body's equatorial plane.
+ * @param {T.Body|null|undefined} body
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function getOrbitNormal(body) {
+	if (!body || !body.parentBody) {
+		return { x: 0, y: 0, z: 1 };
+	}
+
+	const i = body.orbit?.i ?? 0;
+	const Omega = body.orbit?.Omega ?? 0;
+	const cosI = Math.cos(i);
+	const sinI = Math.sin(i);
+	const signI = cosI < 0 ? -1 : 1;
+
+	const localNormal = {
+		x: signI * sinI * Math.sin(Omega),
+		y: -signI * sinI * Math.cos(Omega),
+		z: Math.abs(cosI)
+	};
+
+	const parentEqNormal = getEquatorialNormal(body.parentBody);
+	return rotateFromZAxis(localNormal, parentEqNormal);
+}
+
+/**
+ * Calculates a unit 3D rotation axis vector from axial tilt (obliquity) and azimuth angles
+ * relative to the body's orbital plane normal (defaults to +Z).
+ * @param {number} [axialTilt=0] - Axial tilt in radians [0, PI].
+ * @param {number} [azimuth=0] - Tilt azimuth in radians [0, 2*PI).
+ * @param {{ x: number, y: number, z: number }} [orbitNormal={ x: 0, y: 0, z: 1 }] - Unit normal of the orbital plane.
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function calculateRotationAxis(axialTilt = 0, azimuth = 0, orbitNormal = { x: 0, y: 0, z: 1 }) {
 	const sinT = Math.sin(axialTilt);
 	const cosT = Math.cos(axialTilt);
-	return {
+	const localAxis = {
 		x: sinT * Math.cos(azimuth),
 		y: sinT * Math.sin(azimuth),
 		z: cosT
 	};
+	return rotateFromZAxis(localAxis, orbitNormal);
 }

@@ -1,6 +1,7 @@
 
 import * as THREE from "../dependencies/three.module.min.js";
 import * as T from "../data/types.js";
+import * as utils from "../utils/utils.js";
 
 import drawTrail from "./body-drawers/trail.js";
 import drawOrbit from "./body-drawers/orbit.js";
@@ -22,31 +23,19 @@ const _tiltAxisVec = new THREE.Vector3();
 
 /**
  * Computes a quaternion that tilts the local +Z axis (0, 0, 1) to align with the body's
- * rotation axis line in the upper hemisphere (z >= 0), avoiding 180-deg flip singularities.
+ * prograde-hemisphere equatorial normal, avoiding 180-deg flip singularities.
  *
  * @param {T.Body} body
  * @param {THREE.Quaternion} targetQuat
  * @returns {THREE.Quaternion}
  */
 export function getBodyTiltQuaternion(body, targetQuat = new THREE.Quaternion()) {
-	const axis = body?.rotationAxis;
-	if (!axis) {
+	if (!body?.rotationAxis) {
 		return targetQuat.identity();
 	}
 
-	let ax = axis.x ?? 0;
-	let ay = axis.y ?? 0;
-	let az = axis.z ?? 1;
-
-	// Use the upper-hemisphere direction of the rotation axis line;
-	// retrograde direction is encoded by the sign of rotationPeriod.
-	if (az < 0) {
-		ax = -ax;
-		ay = -ay;
-		az = -az;
-	}
-
-	_tiltAxisVec.set(ax, ay, az);
+	const eqNormal = utils.getEquatorialNormal(body);
+	_tiltAxisVec.set(eqNormal.x, eqNormal.y, eqNormal.z);
 	if (_tiltAxisVec.lengthSq() > 1e-12) {
 		_tiltAxisVec.normalize();
 		targetQuat.setFromUnitVectors(_zAxis, _tiltAxisVec);

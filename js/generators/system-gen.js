@@ -269,6 +269,13 @@ class SystemGenerator {
 				}
 			}
 
+			const orbitNormal = utils.getOrbitNormal(body);
+			body.rotationAxis = utils.calculateRotationAxis(
+				body.axialTilt ?? 0,
+				body.axialTiltAzimuth ?? 0,
+				orbitNormal
+			);
+
 			if (body instanceof T.Binary) {
 				const binOmega = 2 * Math.PI * prng();
 				const binIncDeg = (body instanceof T.BinaryStar)

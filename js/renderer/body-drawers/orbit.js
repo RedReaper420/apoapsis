@@ -24,7 +24,7 @@ export default function drawOrbit() {
 		const positions = new Float32Array(segments * 3);
 		for (let i = 0; i < segments; i++) {
 			const nu = (i / segments) * 2 * Math.PI;
-			const pos = getPositionAtTrueAnomaly(nu, this.orbit);
+			const pos = getPositionAtTrueAnomaly(nu, this.orbit, this.parentBody);
 			positions[i * 3]     = pos.x;
 			positions[i * 3 + 1] = pos.y;
 			positions[i * 3 + 2] = pos.z;
@@ -66,8 +66,9 @@ export default function drawOrbit() {
 /**
  * @param {number} nu
  * @param {T.Orbit} orbit
+ * @param {T.Body|null} [parentBody=null]
  */
-function getPositionAtTrueAnomaly(nu, orbit) {
+function getPositionAtTrueAnomaly(nu, orbit, parentBody = null) {
 	const r = (orbit.a * (1 - orbit.e ** 2)) / (1 + orbit.e * Math.cos(nu));
 
 	const xOrb = r * Math.cos(nu);
@@ -85,10 +86,19 @@ function getPositionAtTrueAnomaly(nu, orbit) {
 	const Qy = -sinW * sinO + cosW * cosI * cosO;
 	const Qz = cosW * sinI;
 
+	const x = xOrb * Px + yOrb * Qx;
+	const y = xOrb * Py + yOrb * Qy;
+	const z = xOrb * Pz + yOrb * Qz;
+
+	if (parentBody) {
+		const parentEqNormal = utils.getEquatorialNormal(parentBody);
+		return utils.rotateFromZAxis({ x, y, z }, parentEqNormal);
+	}
+
 	return {
-		x: xOrb * Px + yOrb * Qx,
-		y: xOrb * Py + yOrb * Qy,
-		z: xOrb * Pz + yOrb * Qz
+		x,
+		y,
+		z
 	};
 }
 

@@ -256,6 +256,13 @@ class Renderer {
 		let bodyIdCount = 0;
 
 		const initBodies = (body) => {
+			const orbitNormal = utils.getOrbitNormal(body);
+			body.rotationAxis = utils.calculateRotationAxis(
+				body.axialTilt ?? 0,
+				body.axialTiltAzimuth ?? 0,
+				orbitNormal
+			);
+
 			Object.defineProperty(body, 'position', {
 				value: {
 					local: { x: 0, y: 0, z: 0 },
@@ -636,7 +643,7 @@ class Renderer {
 			if (body.parentBody === null)
 				body.position.local = { x: 0, y: 0, z: 0 };
 			else
-				body.position.local = getKeplerianPosition(body.orbit, this.simTimeSeconds);
+				body.position.local = getKeplerianPosition(body.orbit, this.simTimeSeconds, body.parentBody);
 
 			body.position.absolute = {
 				x: parentCoords.x + body.position.local.x,
