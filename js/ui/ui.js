@@ -307,6 +307,7 @@ function handleButtonClick(button) {
 		case 'setting_surfaceLock':
 		case 'setting_enableLighting':
 		case 'setting_applyHDR':
+		case 'setting_enableBloom':
 		case 'setting_showMagnetospheres':
 		case 'setting_showAtmospheres':
 		case 'setting_showGrid':

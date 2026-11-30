@@ -11,6 +11,7 @@ import { setDrawFunctions } from "./body-drawers.js";
 import * as inspector from "../ui/inspector.js";
 import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.js";
 import CameraController from "./camera-controller.js";
+import BloomPipeline from "./bloom.js";
 
 class Renderer {
 	constructor () {
@@ -26,6 +27,7 @@ class Renderer {
 		});
 		this.webgl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.webgl.setClearColor(0x000000, 0);
+		this.bloom = new BloomPipeline(this.webgl);
 
 		this.scene = new THREE.Scene();
 		this.gridGroup = new THREE.Group();
@@ -82,6 +84,7 @@ class Renderer {
 		this.setting_surfaceLock = false;
 		this.setting_enableLighting = true;
 		this.setting_applyHDR = true;
+		this.setting_enableBloom = true;
 		this.setting_showMagnetospheres = true;
 		this.setting_showAtmospheres = true;
 		this.setting_showHabitableZone = false;
@@ -378,6 +381,10 @@ class Renderer {
 		if (this.webgl) {
 			this.webgl.setPixelRatio(dpr);
 			this.webgl.setSize(width, height, true);
+		}
+
+		if (this.bloom) {
+			this.bloom.setSize(width, height, dpr);
 		}
 
 		if (this.hudCanvas) {
@@ -808,7 +815,12 @@ class Renderer {
 			this.bodyList.forEach(body => { body.drawBody(); });
 		}
 
-		this.webgl.render(this.scene, this.cameraController.activeCamera);
+		if (this.setting_enableBloom && this.bloom) {
+			this.bloom.render(this.scene, this.cameraController.activeCamera);
+		} else {
+			this.webgl.setRenderTarget(null);
+			this.webgl.render(this.scene, this.cameraController.activeCamera);
+		}
 	}
 }
 
