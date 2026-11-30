@@ -1,7 +1,10 @@
 
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
+import { getBodyTiltQuaternion } from "../body-drawers.js";
 import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms, applyShadowUniforms } from "./shadows.js";
+
+const _qTilt = new THREE.Quaternion();
 
 const RING_VERTEX_SHADER = `
 	varying vec3 vLocalPos;
@@ -116,6 +119,9 @@ export default function drawRings() {
 	}
 
 	b3d.ringGroup.visible = true;
+	getBodyTiltQuaternion(this, _qTilt);
+	b3d.ringGroup.quaternion.copy(_qTilt);
+
 	const starData = b3d.starLights || [];
 
 	for (const item of b3d.ringMeshes) {

@@ -75,9 +75,12 @@ export function generateStar(settings, constraint = null, constraintMassMult = 1
 	star.bv = getBV(star.temperature);
 	star.color = temperatureToColor(star.temperature);
 
-	// Rotational period
+	// Rotational period & axis
 	const preliminaryAge = getLifespan(star.mass, star.luminosity, star.radius, new T.Value(28, T.units.Time.d));
 	star.rotationPeriod = getRotation(star.radius, star.mass, preliminaryAge);
+	star.axialTilt = Math.abs(utils.gaussianRandom(0, 3.5)) * (Math.PI / 180);
+	star.axialTiltAzimuth = 2 * Math.PI * prng();
+	star.rotationAxis = utils.calculateRotationAxis(star.axialTilt, star.axialTiltAzimuth);
 	
 	// --- 5. Lifespan & Age Progression ---
 	star.lifespan = getLifespan(star.mass, star.luminosity, star.radius, star.rotationPeriod);

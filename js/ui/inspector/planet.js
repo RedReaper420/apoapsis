@@ -296,6 +296,14 @@ export default function generatePlanetProfile(body) {
 		rotationPeriodUnit.innerText = rotationPeriodFit.unit;
 		//#endregion
 
+		//#region | Axial tilt
+		const axialTilt = planet.querySelector('#axialTilt');
+		if (axialTilt) {
+			const fallbackTilt = body.rotationPeriod.value < 0 ? Math.PI : 0;
+			axialTilt.innerText = utils.radToDeg(body.axialTilt ?? fallbackTilt).toFixed(2) + '°';
+		}
+		//#endregion
+
 		//#region | Retrograde rotation
 		const rotationRetrograde = planet.querySelector('#rotationRetrograde');
 		rotationRetrograde.innerText = body.rotationPeriod.value < 0 ? 'Yes' : 'No';

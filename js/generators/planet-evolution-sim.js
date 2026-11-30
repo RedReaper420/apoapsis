@@ -105,6 +105,16 @@ class RotationManager {
 		
 		if (ageToTLRatio > 0.99)
 			this.planet.isTidallyLocked = true;
+
+		// Keep axial tilt hemisphere consistent with rotation direction if tidal braking reversed spin
+		if (typeof this.planet.axialTilt === 'number' && Number.isFinite(this.planet.rotationPeriod.value)) {
+			const isRetrogradeSpin = this.planet.rotationPeriod.value < 0;
+			const isTiltRetrograde = this.planet.axialTilt > Math.PI / 2;
+			if (isRetrogradeSpin !== isTiltRetrograde) {
+				this.planet.axialTilt = Math.PI - this.planet.axialTilt;
+				this.planet.rotationAxis = utils.calculateRotationAxis(this.planet.axialTilt, this.planet.axialTiltAzimuth ?? 0);
+			}
+		}
 	}
 }
 

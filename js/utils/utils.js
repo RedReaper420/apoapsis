@@ -135,3 +135,19 @@ export function getFittingValue(value, unitStd, allowedUnits, threshold = 0.1) {
 export function radToDeg(rad){
 	return rad * (180.0 / Math.PI);
 }
+
+/**
+ * Calculates a unit 3D rotation axis vector from axial tilt (obliquity) and azimuth angles.
+ * @param {number} [axialTilt=0] - Axial tilt in radians [0, PI].
+ * @param {number} [azimuth=0] - Tilt azimuth in radians [0, 2*PI).
+ * @returns {{ x: number, y: number, z: number }}
+ */
+export function calculateRotationAxis(axialTilt = 0, azimuth = 0) {
+	const sinT = Math.sin(axialTilt);
+	const cosT = Math.cos(axialTilt);
+	return {
+		x: sinT * Math.cos(azimuth),
+		y: sinT * Math.sin(azimuth),
+		z: cosT
+	};
+}

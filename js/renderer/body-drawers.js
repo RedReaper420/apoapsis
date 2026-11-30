@@ -1,4 +1,5 @@
 
+import * as THREE from "../dependencies/three.module.min.js";
 import * as T from "../data/types.js";
 
 import drawTrail from "./body-drawers/trail.js";
@@ -15,6 +16,46 @@ import drawPlanet from "./body-drawers/planet.js";
 import drawRings from "./body-drawers/rings.js";
 import drawAtmosphere from "./body-drawers/atmosphere.js";
 import drawLighting from "./body-drawers/lighting.js";
+
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _tiltAxisVec = new THREE.Vector3();
+
+/**
+ * Computes a quaternion that tilts the local +Z axis (0, 0, 1) to align with the body's
+ * rotation axis line in the upper hemisphere (z >= 0), avoiding 180-deg flip singularities.
+ *
+ * @param {T.Body} body
+ * @param {THREE.Quaternion} targetQuat
+ * @returns {THREE.Quaternion}
+ */
+export function getBodyTiltQuaternion(body, targetQuat = new THREE.Quaternion()) {
+	const axis = body?.rotationAxis;
+	if (!axis) {
+		return targetQuat.identity();
+	}
+
+	let ax = axis.x ?? 0;
+	let ay = axis.y ?? 0;
+	let az = axis.z ?? 1;
+
+	// Use the upper-hemisphere direction of the rotation axis line;
+	// retrograde direction is encoded by the sign of rotationPeriod.
+	if (az < 0) {
+		ax = -ax;
+		ay = -ay;
+		az = -az;
+	}
+
+	_tiltAxisVec.set(ax, ay, az);
+	if (_tiltAxisVec.lengthSq() > 1e-12) {
+		_tiltAxisVec.normalize();
+		targetQuat.setFromUnitVectors(_zAxis, _tiltAxisVec);
+	} else {
+		targetQuat.identity();
+	}
+
+	return targetQuat;
+}
 
 /**
  * 

@@ -1,6 +1,7 @@
 
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
+import { getBodyTiltQuaternion } from "../body-drawers.js";
 
 let sharedMagTemplate = null;
 
@@ -74,8 +75,9 @@ function createMagnetosphereGroup() {
 	return group;
 }
 
-const _dirVec = new THREE.Vector3();
-const _defaultAxis = new THREE.Vector3(1, 0, 0);
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _qTilt = new THREE.Quaternion();
+const _qAzimuth = new THREE.Quaternion();
 
 export default function drawMagneticField() {
 	if (!(this instanceof T.Planet))
@@ -109,7 +111,6 @@ export default function drawMagneticField() {
 
 	let dirX = myPos.x - starPos.x;
 	let dirY = myPos.y - starPos.y;
-	let dirZ = (myPos.z ?? 0) - (starPos.z ?? 0);
 
 	if (this.parentBody instanceof T.Planet) {
 		if (this.parentBody.magneticField > 0) {
@@ -120,15 +121,15 @@ export default function drawMagneticField() {
 				// Tangent direction (-90 deg from parent vector in orbital plane)
 				dirX = ry;
 				dirY = -rx;
-				dirZ = 0;
 			}
 		}
 	}
 
-	_dirVec.set(dirX, dirY, dirZ);
-	if (_dirVec.lengthSq() > 1e-12) {
-		_dirVec.normalize();
-		b3d.magGroup.quaternion.setFromUnitVectors(_defaultAxis, _dirVec);
+	if (dirX * dirX + dirY * dirY > 1e-12) {
+		const azimuth = Math.atan2(dirY, dirX);
+		getBodyTiltQuaternion(this, _qTilt);
+		_qAzimuth.setFromAxisAngle(_zAxis, azimuth);
+		b3d.magGroup.quaternion.multiplyQuaternions(_qTilt, _qAzimuth);
 	}
 }
 

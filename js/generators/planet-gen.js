@@ -570,7 +570,7 @@ export function setEccentricity(planet) {
 }
 
 /**
- * Sets initial rotation period for a planet.
+ * Sets initial rotation period and rotation axis tilt for a planet.
  * 
  * @param {T.Planet} planet - Current planet
  */
@@ -582,6 +582,9 @@ function setInitialRotation(planet) {
 
 	let rotationSpeedModifier = 1.0;
 
+	// Initial small axial tilt from the protoplanetary disc (~0..12 deg)
+	let axialTilt = Math.abs(utils.gaussianRandom(0, 4)) * (Math.PI / 180);
+
 	// Lighweight bodies boost
 	const i = planet.genData.impacts + (planet.genData.isMoon && (planet.genData.moonType !== T.moonTypes.Binary));
 	const boostChance = Math.pow(Math.exp(-mass / (1 + i)), 2);
@@ -589,29 +592,49 @@ function setInitialRotation(planet) {
 		rotationSpeedModifier /= 1 + Math.pow(mass, -1/3);
 	}
 
-	// Cumulatively modifying rotation period from giant impacts.
+	// Cumulatively modifying rotation speed and axial tilt from giant impacts.
 	for (let i = 0; i < planet.genData.impacts; i++) {
 		if (prng() < 0.25) {// 25% chance for a significant impact.
 			if (Math.pow(prng(), 2) < 0.5) {
-				// ~71% chance (sqrt(0.5)) for a moderate impact, can decelerate or accelerate rotation.
+				// ~71% chance (sqrt(0.5)) for a moderate impact, can decelerate or accelerate rotation and moderately tilt the axis.
 				rotationSpeedModifier *= prng.range(0.5, 2.0);
+				axialTilt += utils.gaussianRandom(0, 25) * (Math.PI / 180);
 			}
 			else {
-				// ~29% chance for a strong impact, decelerates rotation.
+				// ~29% chance for a strong impact, decelerates rotation and strongly tilts or flips the rotation axis.
 				rotationSpeedModifier *= prng.range(0.05, 0.5);
-
-				// Chance for turning the planet around.
-				if (prng() < 0.5)
-					rotationSpeedModifier *= -1;
+				axialTilt += prng.range(Math.PI / 3, Math.PI) * (prng() < 0.5 ? 1 : -1);
 			}
 		}
+		else {
+			// Minor axial tilt perturbation from a regular giant impact.
+			axialTilt += utils.gaussianRandom(0, 6) * (Math.PI / 180);
+		}
 	}
+
+	// Normalizing axial tilt into [0, PI] range (0..180 deg).
+	axialTilt = Math.abs(axialTilt) % (2 * Math.PI);
+	if (axialTilt > Math.PI) {
+		axialTilt = 2 * Math.PI - axialTilt;
+	}
+
+	// Axial tilt beyond 90 deg (PI / 2) means the planet was flipped into retrograde rotation.
+	if (axialTilt > Math.PI / 2) {
+		rotationSpeedModifier = -Math.abs(rotationSpeedModifier);
+	}
+	else {
+		rotationSpeedModifier = Math.abs(rotationSpeedModifier);
+	}
+
 	rotationPeriod_h /= rotationSpeedModifier; // Applying rotation speed modifier.
 
 	// Preventing too fast rotation that would lead to planet's breakdown.
 	rotationPeriod_h = correctRotationPeriod(planet, rotationPeriod_h);
 
 	planet.rotationPeriod = new T.Value(rotationPeriod_h, T.units.Time.h);
+	planet.axialTilt = axialTilt;
+	planet.axialTiltAzimuth = 2 * Math.PI * prng();
+	planet.rotationAxis = utils.calculateRotationAxis(planet.axialTilt, planet.axialTiltAzimuth);
 	planet.isTidallyLocked = false;
 }
 

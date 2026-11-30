@@ -404,6 +404,11 @@ export class Body {
 		/** @type {Value} */ this.radius = new Value(1.0, units.Dist.m);
 		/** @type {Value} */ this.density = new Value(1.0, units.Dens.g_cm3);
 		/** @type {Value} */ this.temperature = new Value(2.73, units.Temp.K);
+
+		/** @type {Value} */ this.rotationPeriod = new Value(24, units.Time.h);
+		/** @type {number} */ this.axialTilt = 0;
+		/** @type {number} */ this.axialTiltAzimuth = 0;
+		/** @type {{ x: number, y: number, z: number }} */ this.rotationAxis = { x: 0, y: 0, z: 1 };
 	}
 }
 

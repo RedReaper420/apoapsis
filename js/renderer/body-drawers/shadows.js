@@ -409,15 +409,16 @@ export function computeShadowData(receiver, starLights, rend) {
 
 					if (oPerpDist_m <= rPenRing_m + recvBoundMeters) {
 						const strength = Math.min(0.95, Math.max(0.65, 0.72 + 0.23 * (ring.albedo ?? 0.5)));
+						const rotAxis = occ.rotationAxis;
 						ringCandidates.push({
 							score: isSelf ? 10.0 : (sLight.intensity + 0.1),
 							cX: ox / mpp,
 							cY: oy / mpp,
 							cZ: oz / mpp,
 							rInner: innerM / mpp,
-							nX: 0,
-							nY: 0,
-							nZ: 1,
+							nX: rotAxis?.x ?? 0,
+							nY: rotAxis?.y ?? 0,
+							nZ: rotAxis?.z ?? 1,
 							rOuter: outerM / mpp,
 							starIdx: sIdx,
 							strength,

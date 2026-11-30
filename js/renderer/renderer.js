@@ -519,17 +519,10 @@ class Renderer {
 			? body.primary.sma.as(T.units.Dist.m)
 			: body.radius.as(T.units.Dist.m);
 
-		if (isAlreadyFocused) {
+		if (isAlreadyFocused || fromNavTree) {
 			// Clicking on the already-focused body zooms in until its diameter (2 * radius)
 			// occupies 1/3 of the smaller screen dimension: (2 * R) / mpp = minScreenDim / 3
 			this.targetMetersPerPixel = (6 * radius) / minScreenDim;
-		}
-		else {
-			// Clicking on a new body focuses on it and tracks it
-			const broadScale = body instanceof T.Binary
-				? 1.25
-				: 12;
-			this.targetMetersPerPixel = (2 * radius) / minScreenDim * broadScale;
 		}
 
 		this.trackedBody = body;

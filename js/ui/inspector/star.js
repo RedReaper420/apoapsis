@@ -83,6 +83,13 @@ export default function generateStarProfile(body) {
 		rotationPeriodUnit.innerText = rotationFit.unit;
 		//#endregion
 
+		//#region | Axial tilt
+		const axialTilt = star.querySelector('#axialTilt');
+		if (axialTilt) {
+			axialTilt.innerText = utils.radToDeg(body.axialTilt ?? 0).toFixed(2) + '°';
+		}
+		//#endregion
+
 	//#endregion
 	
 	//#region || ORBIT

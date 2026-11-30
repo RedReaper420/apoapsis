@@ -2,6 +2,11 @@
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { getBodyTiltQuaternion } from "../body-drawers.js";
+
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _qTilt = new THREE.Quaternion();
+const _qSpin = new THREE.Quaternion();
 
 let sharedStarSphereGeo = null;
 let sharedCoronaPlaneGeo = null;
@@ -169,6 +174,11 @@ export default function drawStar(simTime = 0) {
 	const rotation = rend.setting_trueStarsRotation
 		? simTime * rotationSpeed
 		: -(performance.now() / 1000) * 0.1;
+
+	const spinAngle = -(rotation % (Math.PI * 2));
+	getBodyTiltQuaternion(this, _qTilt);
+	_qSpin.setFromAxisAngle(_zAxis, spinAngle);
+	b3d.starMesh.quaternion.multiplyQuaternions(_qTilt, _qSpin);
 
 	b3d.coronaMat.uniforms.uRotation.value = rotation % (Math.PI * 2);
 	b3d.coronaMat.uniforms.uShowCorona.value = Boolean(rend.setting_showStarsCorona);
