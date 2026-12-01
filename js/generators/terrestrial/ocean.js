@@ -64,7 +64,7 @@ class Water extends OceanSubstance {
 		super();
 
 		this.name = 'Water';
-		this.color = '#164b92';
+		this.color = '#0b4187';
 
 		this.substance = 'H2O';
 		this.density = new T.Value(1.025, T.units.Dens.g_cm3);
@@ -105,7 +105,7 @@ class Methane extends OceanSubstance {
 		super();
 
 		this.name = 'Methane';
-		this.color = '#bf610f';
+		this.color = '#954804';
 
 		this.substance = 'CH4';
 		this.density = new T.Value(0.423, T.units.Dens.g_cm3);
@@ -127,7 +127,7 @@ class AmmoniaWater extends OceanSubstance {
 		super();
 
 		this.name = 'Ammonia water';
-		this.color = '#22a2d1';
+		this.color = '#1397c7';
 
 		this.NH3_f = 0;
 		this.substance = 'NH3';
