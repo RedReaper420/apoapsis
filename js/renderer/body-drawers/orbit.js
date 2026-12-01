@@ -70,7 +70,7 @@ export default function drawOrbit() {
 		const mat = new THREE.LineBasicMaterial({
 			color: new THREE.Color(color.r / 255, color.g / 255, color.b / 255),
 			transparent: true,
-			opacity: 0.5,
+			opacity: 0.33,
 			depthWrite: false
 		});
 

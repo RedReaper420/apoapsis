@@ -24,7 +24,7 @@ export default function drawHint() {
 	ctx.save();
 		if ((rend.trackedBody === this) || (this.sim.hover)) {
 			ctx.setLineDash(((rend.trackedBody === this) < this.sim.hover) ? [3, 3] : []);
-			ctx.strokeStyle = 'rgba(255,255,255,0.4)';
+			ctx.strokeStyle = 'rgba(255,255,255,0.15)';
 			ctx.lineWidth = 1;
 			ctx.beginPath();
 				ctx.arc(coords.x, coords.y, visualRadius * 2, 0, Math.PI * 2);

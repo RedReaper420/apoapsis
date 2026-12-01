@@ -15,14 +15,14 @@ function createMagnetosphereGroup() {
 	const loopMat = new THREE.LineBasicMaterial({
 		color: 0x00bfff,
 		transparent: true,
-		opacity: 0.25,
+		opacity: 0.20,
 		depthWrite: false
 	});
 
 	const shockMat = new THREE.LineBasicMaterial({
 		color: 0x00ffff,
 		transparent: true,
-		opacity: 0.38,
+		opacity: 0.33,
 		depthWrite: false
 	});
 
