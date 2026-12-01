@@ -3,6 +3,43 @@ import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
+const ORBIT_SEGMENTS = 360;
+
+/**
+ * Precomputed non-linear angular offsets around the body (in eccentric anomaly):
+ * - Index 0 is exactly at the body's center (dE = 0).
+ * - Near the body (u -> 0), points are densely packed with micro-radian spacing (~u^4),
+ *   so the curve passes smoothly through the body without chord sagitta jumps even at maximum zoom.
+ * - Far from the body (|u| -> 1), spacing smoothly transitions to ~1.5-2 deg so the entire
+ *   ellipse remains visually smooth without angular corners.
+ */
+const ORBIT_DELTA_TABLE = (() => {
+	const dE = new Float64Array(ORBIT_SEGMENTS);
+	const sinHalfDE = new Float64Array(ORBIT_SEGMENTS);
+	const halfDE = new Float64Array(ORBIT_SEGMENTS);
+
+	for (let i = 0; i < ORBIT_SEGMENTS; i++) {
+		// Map index [0 .. N-1] to symmetric parameter u in (-1, 1], with i = 0 -> u = 0
+		const raw = (i <= ORBIT_SEGMENTS / 2)
+			? (i / (ORBIT_SEGMENTS / 2))
+			: ((i - ORBIT_SEGMENTS) / (ORBIT_SEGMENTS / 2));
+
+		const sign = Math.sign(raw);
+		const absU = Math.abs(raw);
+
+		// Quartic concentration near 0 blended with cubic/quad progression towards pi:
+		// At |u| = 1/180 (first neighbor): delta ~= pi * (0.85 * (1/180)^4 + 0.15 * (1/180)^3) ~= 8.3e-8 rad
+		// At |u| = 1 (opposite side of orbit): delta = pi
+		const delta = sign * Math.PI * (0.85 * Math.pow(absU, 4) + 0.15 * Math.pow(absU, 3));
+
+		dE[i] = delta;
+		halfDE[i] = 0.5 * delta;
+		sinHalfDE[i] = Math.sin(0.5 * delta);
+	}
+
+	return { dE, halfDE, sinHalfDE };
+})();
+
 export default function drawOrbit() {
 	const rend = this.renderer;
 	const b3d = rend.getBody3D(this);
@@ -18,20 +55,12 @@ export default function drawOrbit() {
 		return;
 	}
 
-	const segments = 360;
-
 	if (!b3d.orbitLine) {
-		const positions = new Float32Array(segments * 3);
-		for (let i = 0; i < segments; i++) {
-			const nu = (i / segments) * 2 * Math.PI;
-			const pos = getPositionAtTrueAnomaly(nu, this.orbit, this.parentBody);
-			positions[i * 3]     = pos.x;
-			positions[i * 3 + 1] = pos.y;
-			positions[i * 3 + 2] = pos.z;
-		}
-
+		const positions = new Float32Array(ORBIT_SEGMENTS * 3);
 		const geo = new THREE.BufferGeometry();
-		geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+		const posAttr = new THREE.BufferAttribute(positions, 3);
+		posAttr.setUsage(THREE.DynamicDrawUsage);
+		geo.setAttribute('position', posAttr);
 
 		const color = utils.parseColor(this.color);
 		for (const c in color) {
@@ -48,57 +77,105 @@ export default function drawOrbit() {
 		const line = new THREE.LineLoop(geo, mat);
 		line.frustumCulled = false;
 		b3d.orbitLine = line;
+		b3d.orbitPositions = positions;
+		b3d.orbitBasis = computeOrbitBasis(this.orbit, this.parentBody);
+		b3d.lastOrbitE = NaN;
 		rend.orbitGroup.add(line);
 	}
 
 	b3d.orbitLine.visible = true;
-	const parentRel = this.parentBody.position.relative;
+
+	const E0 = this.position.local.E ?? 0;
+	if (b3d.lastOrbitE !== E0) {
+		b3d.lastOrbitE = E0;
+		updateOrbitPositions(b3d.orbitPositions, b3d.orbitBasis, E0);
+		b3d.orbitLine.geometry.getAttribute('position').needsUpdate = true;
+	}
+
+	const bodyRel = this.position.relative;
 	const invScale = 1 / rend.metersPerPixel;
 
 	b3d.orbitLine.position.set(
-		parentRel.x * invScale,
-		parentRel.y * invScale,
-		(parentRel.z ?? 0) * invScale
+		bodyRel.x * invScale,
+		bodyRel.y * invScale,
+		(bodyRel.z ?? 0) * invScale
 	);
 	b3d.orbitLine.scale.setScalar(invScale);
 }
 
 /**
- * @param {number} nu
+ * Precomputes scaled 3D orbital basis vectors A = a * P and B = b * Q in world space
+ * so each vertex can be evaluated with just additions and multiplications.
  * @param {T.Orbit} orbit
  * @param {T.Body|null} [parentBody=null]
  */
-function getPositionAtTrueAnomaly(nu, orbit, parentBody = null) {
-	const r = (orbit.a * (1 - orbit.e ** 2)) / (1 + orbit.e * Math.cos(nu));
-
-	const xOrb = r * Math.cos(nu);
-	const yOrb = r * Math.sin(nu);
+function computeOrbitBasis(orbit, parentBody = null) {
+	const a = orbit.a;
+	const b = orbit.a * Math.sqrt(1 - orbit.e * orbit.e);
 
 	const cosW = Math.cos(orbit.w), sinW = Math.sin(orbit.w);
 	const cosI = Math.cos(orbit.i), sinI = Math.sin(orbit.i);
 	const cosO = Math.cos(orbit.Omega), sinO = Math.sin(orbit.Omega);
 
-	const Px = cosW * cosO - sinW * cosI * sinO;
-	const Py = cosW * sinO + sinW * cosI * cosO;
-	const Pz = sinW * sinI;
+	let P = {
+		x: cosW * cosO - sinW * cosI * sinO,
+		y: cosW * sinO + sinW * cosI * cosO,
+		z: sinW * sinI
+	};
 
-	const Qx = -sinW * cosO - cosW * cosI * sinO;
-	const Qy = -sinW * sinO + cosW * cosI * cosO;
-	const Qz = cosW * sinI;
-
-	const x = xOrb * Px + yOrb * Qx;
-	const y = xOrb * Py + yOrb * Qy;
-	const z = xOrb * Pz + yOrb * Qz;
+	let Q = {
+		x: -sinW * cosO - cosW * cosI * sinO,
+		y: -sinW * sinO + cosW * cosI * cosO,
+		z: cosW * sinI
+	};
 
 	if (parentBody) {
 		const parentEqNormal = utils.getEquatorialNormal(parentBody);
-		return utils.rotateFromZAxis({ x, y, z }, parentEqNormal);
+		P = utils.rotateFromZAxis(P, parentEqNormal);
+		Q = utils.rotateFromZAxis(Q, parentEqNormal);
 	}
 
 	return {
-		x,
-		y,
-		z
+		Ax: a * P.x,
+		Ay: a * P.y,
+		Az: a * P.z,
+		Bx: b * Q.x,
+		By: b * Q.y,
+		Bz: b * Q.z
 	};
 }
+
+/**
+ * Updates vertex coordinates in Float64 relative to the body's current orbital position E0,
+ * using trig difference identities to avoid catastrophic cancellation near dE = 0:
+ *   cos(E0 + dE) - cos(E0) = -2 * sin(E0 + dE/2) * sin(dE/2)
+ *   sin(E0 + dE) - sin(E0) =  2 * cos(E0 + dE/2) * sin(dE/2)
+ *
+ * @param {Float32Array} positions
+ * @param {{ Ax: number, Ay: number, Az: number, Bx: number, By: number, Bz: number }} basis
+ * @param {number} E0
+ */
+function updateOrbitPositions(positions, basis, E0) {
+	const { halfDE, sinHalfDE } = ORBIT_DELTA_TABLE;
+	const { Ax, Ay, Az, Bx, By, Bz } = basis;
+
+	// Vertex 0 is exactly at the body's center
+	positions[0] = 0;
+	positions[1] = 0;
+	positions[2] = 0;
+
+	for (let i = 1; i < ORBIT_SEGMENTS; i++) {
+		const midE = E0 + halfDE[i];
+		const twoSinHalf = 2 * sinHalfDE[i];
+
+		const dCos = -Math.sin(midE) * twoSinHalf;
+		const dSin =  Math.cos(midE) * twoSinHalf;
+
+		const idx = i * 3;
+		positions[idx]     = dCos * Ax + dSin * Bx;
+		positions[idx + 1] = dCos * Ay + dSin * By;
+		positions[idx + 2] = dCos * Az + dSin * Bz;
+	}
+}
+
 

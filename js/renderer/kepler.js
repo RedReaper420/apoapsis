@@ -42,16 +42,14 @@ export function getKeplerianPosition(elements, timeInSeconds, parentBody = null)
 	// Eccentric anomaly E
 	const E = solveKepler(M, e);
 
-	// True anomaly nu & radius vector r
+	// True anomaly nu & coordinates on orbital plane (x_orb, y_orb, 0)
 	const sinE = Math.sin(E);
 	const cosE = Math.cos(E);
-	const r = a * (1 - e * cosE);
+	const sqrtOneMinusESq = Math.sqrt(1 - e * e);
 
-	const nu = Math.atan2(Math.sqrt(1 - e * e) * sinE, cosE - e);
-
-	// Coordinates on orbital plane (x_orb, y_orb, 0)
-	const xOrb = r * Math.cos(nu);
-	const yOrb = r * Math.sin(nu);
+	const xOrb = a * (cosE - e);
+	const yOrb = a * sqrtOneMinusESq * sinE;
+	const nu = Math.atan2(sqrtOneMinusESq * sinE, cosE - e);
 
 	// Euler rotation matrix for spatial coordinates in parent equatorial frame (3-1-3: Omega -> i -> w)
 	const cosO = Math.cos(Omega), sinO = Math.sin(Omega);
@@ -72,12 +70,17 @@ export function getKeplerianPosition(elements, timeInSeconds, parentBody = null)
 
 	if (parentBody) {
 		const parentEqNormal = utils.getEquatorialNormal(parentBody);
-		return utils.rotateFromZAxis({ x, y, z }, parentEqNormal);
+		const rotated = utils.rotateFromZAxis({ x, y, z }, parentEqNormal);
+		rotated.E = E;
+		rotated.nu = nu;
+		return rotated;
 	}
 
 	return { 
 		x: x, 
 		y: y, 
-		z: z 
+		z: z,
+		E: E,
+		nu: nu
 	};
 }
