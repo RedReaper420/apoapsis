@@ -23,8 +23,7 @@ const PLANET_VERTEX_SHADER = `
 	varying vec2 vUv;
 	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
-	varying vec3 vWorldTangent;
-	varying vec3 vWorldBitangent;
+	varying vec3 vWorldPoleDir;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
@@ -34,19 +33,8 @@ const PLANET_VERTEX_SHADER = `
 
 		mat3 rotMat = mat3(modelMatrix);
 		vWorldNormal = normalize(rotMat * normal);
-
 		// Local poles are along +Z/-Z, equator lies in XY plane
-		vec3 localTangent = vec3(-position.y, position.x, 0.0);
-		float tLen = length(localTangent);
-		if (tLen < 1e-4) {
-			localTangent = vec3(1.0, 0.0, 0.0);
-		} else {
-			localTangent /= tLen;
-		}
-		vec3 localBitangent = normalize(cross(normal, localTangent));
-
-		vWorldTangent = normalize(rotMat * localTangent);
-		vWorldBitangent = normalize(rotMat * localBitangent);
+		vWorldPoleDir = normalize(rotMat * vec3(0.0, 0.0, 1.0));
 
 		vRelScenePos = rotMat * position;
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
@@ -80,8 +68,7 @@ const PLANET_FRAGMENT_SHADER = `
 	varying vec2 vUv;
 	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
-	varying vec3 vWorldTangent;
-	varying vec3 vWorldBitangent;
+	varying vec3 vWorldPoleDir;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
@@ -244,12 +231,23 @@ const PLANET_FRAGMENT_SHADER = `
 		vec4 matSample = uHasMaterialMap ? texture2D(uMaterialMap, vUv) : vec4(0.5, 0.5, 0.5, 0.0);
 
 		vec3 geomNormal = normalize(vWorldNormal);
-		vec3 tangent = normalize(vWorldTangent);
-		vec3 bitangent = normalize(vWorldBitangent);
+		vec3 poleDir = normalize(vWorldPoleDir);
 		vec3 viewDir = normalize(vViewDir);
 		float ndotv = clamp(dot(geomNormal, viewDir), 0.0, 1.0);
 
-		vec2 grad = (matSample.rg - 0.5) * 2.0;
+		// Reconstruct spherical tangent frame per-fragment to avoid vertex-interpolation
+		// singularities and cancellation at the north/south poles.
+		vec3 rawTangent = cross(poleDir, geomNormal);
+		float poleSin = length(rawTangent);
+		vec3 fallbackAxis = abs(geomNormal.x) < 0.9 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0);
+		vec3 tangent = (poleSin > 1e-4)
+			? (rawTangent / poleSin)
+			: normalize(cross(fallbackAxis, geomNormal));
+		vec3 bitangent = normalize(cross(geomNormal, tangent));
+
+		// Smoothly fade bump perturbation right at the polar UV singularity
+		float poleFade = smoothstep(0.0, 0.08, poleSin);
+		vec2 grad = (matSample.rg - 0.5) * 2.0 * poleFade;
 		float featureVal = matSample.b;
 		float oceanMask = matSample.a;
 
@@ -346,9 +344,15 @@ export default function drawPlanet(simTime = 0) {
 			mapTexture.needsUpdate = true;
 
 			if (this.sim.islandMap.materialMap) {
-				materialTexture = new THREE.CanvasTexture(this.sim.islandMap.materialMap);
+				const mm = this.sim.islandMap.materialMap;
+				materialTexture = new THREE.DataTexture(mm.data, mm.width, mm.height, THREE.RGBAFormat);
 				materialTexture.wrapS = THREE.RepeatWrapping;
 				materialTexture.wrapT = THREE.ClampToEdgeWrapping;
+				materialTexture.magFilter = THREE.LinearFilter;
+				materialTexture.minFilter = THREE.LinearMipmapLinearFilter;
+				materialTexture.generateMipmaps = true;
+				materialTexture.flipY = true;
+				materialTexture.premultiplyAlpha = false;
 				materialTexture.needsUpdate = true;
 			}
 		}

@@ -215,17 +215,12 @@ export function generateSphericalPlanetMap(
 	canvas.width = width;
 	canvas.height = height;
 
-	const matCanvas = document.createElement('canvas');
-	matCanvas.width = width;
-	matCanvas.height = height;
-
 	const ctx = canvas.getContext('2d');
 	const imgData = ctx.createImageData(width, height);
 	const data = imgData.data;
 
-	const matCtx = matCanvas.getContext('2d');
-	const matImgData = matCtx.createImageData(width, height);
-	const matData = matImgData.data;
+	// Store raw unpremultiplied RGBA bytes so alpha=0 (dry land) never zeroes RGB channels
+	const matData = new Uint8Array(width * height * 4);
 
 	const hasOcean = oceanColor !== '#00000000' && oceanCover > 0;
 	const isDryBasin = !hasOcean || oceanType === 'Dry';
@@ -392,9 +387,8 @@ export function generateSphericalPlanetMap(
 	}
 
 	ctx.putImageData(imgData, 0, 0);
-	matCtx.putImageData(matImgData, 0, 0);
 
-	canvas.materialMap = matCanvas;
+	canvas.materialMap = { data: matData, width, height };
 	return canvas;
 }
 
@@ -414,17 +408,12 @@ export function generateGiantBandMap(baseColor, planetType = '', width = 256, he
 	canvas.width = width;
 	canvas.height = height;
 
-	const matCanvas = document.createElement('canvas');
-	matCanvas.width = width;
-	matCanvas.height = height;
-
 	const ctx = canvas.getContext('2d');
 	const imgData = ctx.createImageData(width, height);
 	const data = imgData.data;
 
-	const matCtx = matCanvas.getContext('2d');
-	const matImgData = matCtx.createImageData(width, height);
-	const matData = matImgData.data;
+	// Store raw unpremultiplied RGBA bytes so low alpha never corrupts RGB gradient/cloud channels
+	const matData = new Uint8Array(width * height * 4);
 
 	const rgb = hexToRgb(baseColor);
 	const isIceType = planetType === 'Ice Giant' || planetType === 'Mini-Neptune';
@@ -524,8 +513,7 @@ export function generateGiantBandMap(baseColor, planetType = '', width = 256, he
 	}
 
 	ctx.putImageData(imgData, 0, 0);
-	matCtx.putImageData(matImgData, 0, 0);
 
-	canvas.materialMap = matCanvas;
+	canvas.materialMap = { data: matData, width, height };
 	return canvas;
 }
