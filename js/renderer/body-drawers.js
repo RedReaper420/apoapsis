@@ -129,7 +129,7 @@ function drawBody() {
 	this.drawStar(rend.simTimeSeconds);
 	this.drawPlanet(rend.simTimeSeconds);
 	this.drawLighting();
-	this.drawAtmosphere();
+	this.drawAtmosphere(rend.simTimeSeconds);
 	this.drawRings();
 	this.drawHint();
 }

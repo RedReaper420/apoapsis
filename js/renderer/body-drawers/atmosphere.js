@@ -2,7 +2,12 @@
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { getBodyTiltQuaternion } from "../body-drawers.js";
 import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms, applyShadowUniforms } from "./shadows.js";
+
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _qTilt = new THREE.Quaternion();
+const _qSpin = new THREE.Quaternion();
 
 const GAS_COLORS = Object.freeze({
 	H2:   Object.freeze({ r: 200, g: 210, b: 230, a: 0.15 }),
@@ -28,19 +33,23 @@ const GAS_COLORS = Object.freeze({
 let sharedAtmGeo = null;
 function getAtmGeometry() {
 	if (!sharedAtmGeo) {
-		sharedAtmGeo = new THREE.SphereGeometry(1, 40, 28);
+		sharedAtmGeo = new THREE.SphereGeometry(1, 48, 32);
+		sharedAtmGeo.rotateX(Math.PI / 2);
 	}
 	return sharedAtmGeo;
 }
 
 const ATM_VERTEX_SHADER = `
+	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
 	void main() {
-		vWorldNormal = normalize(mat3(modelMatrix) * normal);
-		vRelScenePos = mat3(modelMatrix) * position;
+		vLocalPos = normalize(position);
+		mat3 rotMat = mat3(modelMatrix);
+		vWorldNormal = normalize(rotMat * normal);
+		vRelScenePos = rotMat * position;
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -51,59 +60,154 @@ const ATM_FRAGMENT_SHADER = `
 	uniform vec3 uColor;
 	uniform float uAlpha;
 	uniform float uInnerRatio;
+	uniform float uSeed;
 	uniform bool uEnableLighting;
 	uniform int uStarCount;
 	uniform vec3 uStarDirs[4];
 	uniform float uStarIntensities[4];
 	${SHADOW_GLSL_UNIFORMS}
 
+	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
 	${SHADOW_GLSL_FUNCTIONS}
 
+	float hash31(vec3 p) {
+		p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+		p += dot(p, p.yxz + 33.33);
+		return fract((p.x + p.y) * p.z);
+	}
+
+	float valueNoise3D(vec3 p) {
+		vec3 i = floor(p);
+		vec3 f = fract(p);
+		vec3 u = f * f * (3.0 - 2.0 * f);
+
+		float n000 = hash31(i + vec3(0.0, 0.0, 0.0));
+		float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
+		float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
+		float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
+		float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
+		float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
+		float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
+		float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
+
+		float nx00 = mix(n000, n100, u.x);
+		float nx10 = mix(n010, n110, u.x);
+		float nx01 = mix(n001, n101, u.x);
+		float nx11 = mix(n011, n111, u.x);
+
+		float nxy0 = mix(nx00, nx10, u.y);
+		float nxy1 = mix(nx01, nx11, u.y);
+
+		return mix(nxy0, nxy1, u.z);
+	}
+
+	float fbmClouds(vec3 p) {
+		float val = 0.0;
+		float amp = 0.52;
+		mat3 rot = mat3(
+			 0.80,  0.48, -0.36,
+			-0.48,  0.87,  0.14,
+			 0.36,  0.06,  0.93
+		);
+		for (int i = 0; i < 4; i++) {
+			val += amp * valueNoise3D(p);
+			p = rot * p * 2.07 + vec3(13.7, 7.3, 19.1);
+			amp *= 0.5;
+		}
+		return val;
+	}
+
 	void main() {
 		vec3 normal = normalize(vWorldNormal);
 		vec3 viewDir = normalize(vViewDir);
+		vec3 lp = normalize(vLocalPos);
 
 		// cosTheta = 1 at center of sphere, 0 at outer edge of atmosphere shell
 		float cosTheta = clamp(dot(normal, viewDir), 0.0, 1.0);
 		// Impact parameter rNorm in [0, 1] across the outer atmosphere radius
 		float rNorm = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
 
+		// Procedural 3D spherical cloud field with zonal flow and vortex warping
+		vec3 seedOffset = vec3(uSeed * 17.13, uSeed * 31.71, uSeed * 11.47);
+		float zonalShear = sin(lp.z * 7.5 + uSeed * 6.2831) * 0.35;
+		float cZ = cos(zonalShear);
+		float sZ = sin(zonalShear);
+		vec3 pZonal = vec3(
+			lp.x * cZ - lp.y * sZ,
+			lp.x * sZ + lp.y * cZ,
+			lp.z * 1.45
+		);
+
+		vec3 warpVec = vec3(
+			valueNoise3D(pZonal * 2.4 + seedOffset),
+			valueNoise3D(pZonal * 2.4 + seedOffset + vec3(19.3, 5.7, 11.2)),
+			valueNoise3D(pZonal * 2.4 + seedOffset + vec3(7.9, 23.1, 3.5))
+		) - 0.5;
+
+		vec3 cloudCoord = pZonal * 3.2 + warpVec * 1.15 + seedOffset;
+		float nCloud = fbmClouds(cloudCoord);
+		float nDetail = valueNoise3D(cloudCoord * 3.1 + vec3(5.2, 9.4, 2.7));
+		float cloudSignal = clamp(nCloud * 0.82 + nDetail * 0.18, 0.0, 1.0);
+
+		// Cloud coverage scales smoothly with atmosphere density (uAlpha):
+		// thin atmospheres have scattered cloud wisps, thick ones form unbroken cloud decks
+		float covLow = mix(0.54, 0.08, uAlpha);
+		float covHigh = mix(0.84, 0.48, uAlpha);
+		float cloudPattern = smoothstep(covLow, covHigh, cloudSignal);
+		float cloudRelief = smoothstep(0.28, 0.85, cloudSignal);
+
 		float radialAlpha = 0.0;
+		float limb = 1.0;
 		if (rNorm < uInnerRatio) {
-			// Over planet disk: subtle haze + limb brightening near planet edge
-			float limb = smoothstep(0.0, uInnerRatio, rNorm);
-			radialAlpha = uAlpha * (0.18 + 0.55 * pow(limb, 2.5));
+			limb = smoothstep(0.0, uInnerRatio, rNorm);
+			// Base gas haze + cloud deck opacity over planet disk
+			float baseHaze = mix(0.55, 0.96, uAlpha);
+			float diskCoverage = mix(baseHaze, 1.0, cloudPattern * mix(0.45, 0.92, uAlpha));
+			float centerToLimb = mix(diskCoverage, 1.0, pow(limb, 1.65));
+			radialAlpha = uAlpha * centerToLimb;
 		} else {
 			// Between planet surface (uInnerRatio) and outer atmosphere (1.0)
 			float t = clamp((rNorm - uInnerRatio) / max(0.001, 1.0 - uInnerRatio), 0.0, 1.0);
 			radialAlpha = uAlpha * pow(1.0 - t, 2.2);
 		}
 
+		// Cloud color variation: bright cloud tops and deeper atmospheric bands/troughs
+		float diskMask = 1.0 - smoothstep(uInnerRatio * 0.88, uInnerRatio, rNorm);
+		vec3 cloudHighlight = mix(uColor, vec3(1.0), 0.28);
+		vec3 cloudDeep = uColor * 0.72;
+		vec3 bandColor = mix(cloudDeep, cloudHighlight, cloudRelief);
+		float structureStrength = mix(0.35, 0.75, uAlpha) * diskMask;
+		vec3 finalBaseColor = mix(uColor, bandColor, structureStrength * (0.35 + 0.65 * cloudPattern));
+
+		// Subtle normal perturbation from cloud relief for 3D cloud volume near terminator
+		vec3 dPos = normalize(cross(normal, vec3(0.2, 0.3, 0.9)));
+		vec3 cloudNormal = normalize(normal + dPos * ((cloudRelief - 0.5) * 0.18 * diskMask));
+
 		float lightFactor = 1.0;
 		if (uEnableLighting) {
-			float accum = 0.12;
+			float accum = 0.09;
 			for (int i = 0; i < 4; i++) {
 				if (i >= uStarCount) break;
 				vec3 lHat = normalize(uStarDirs[i]);
-				float ndotl = dot(normal, lHat);
-				float diff = smoothstep(-0.35, 0.75, ndotl);
+				float ndotl = dot(cloudNormal, lHat);
+				float diff = smoothstep(-0.32, 0.78, ndotl);
 				float starVis = diff > 0.0001
 					? evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i])
 					: 1.0;
 				accum += uStarIntensities[i] * diff * starVis;
 			}
-			lightFactor = min(1.2, accum);
+			lightFactor = min(1.25, accum);
 		}
 
-		gl_FragColor = vec4(uColor * lightFactor, radialAlpha * lightFactor);
+		gl_FragColor = vec4(finalBaseColor * lightFactor, clamp(radialAlpha, 0.0, 0.99));
 	}
 `;
 
-export default function drawAtmosphereClouds() {
+export default function drawAtmosphereClouds(simTime = 0) {
 	if (!(this instanceof T.Planet))
 		return;
 
@@ -128,18 +232,22 @@ export default function drawAtmosphereClouds() {
 				a += GAS_COLORS[gas].a * fraction;
 			}
 		}
-		a = Math.min(0.95, 1 - Math.exp(-0.5 * P * a));
+		a = Math.min(0.99, 1 - Math.exp(-0.5 * P * a));
+
+		const rawSeed = (this.radius?.value || 1) * 13.37 + (this.mass?.value || 1) * 7.91 + (this.temperature?.value || 300) * 0.53;
+		const seed = Math.abs(Math.sin(rawSeed) * 43758.5453) % 100.0;
 
 		const mat = new THREE.ShaderMaterial({
 			vertexShader: ATM_VERTEX_SHADER,
 			fragmentShader: ATM_FRAGMENT_SHADER,
 			transparent: true,
 			depthWrite: false,
-			blending: THREE.AdditiveBlending,
+			blending: THREE.NormalBlending,
 			uniforms: {
 				uColor: { value: new THREE.Vector3(r / 255, g / 255, b / 255) },
 				uAlpha: { value: a },
 				uInnerRatio: { value: 0.85 },
+				uSeed: { value: seed },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uStarCount: { value: 1 },
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
@@ -159,6 +267,18 @@ export default function drawAtmosphereClouds() {
 	const rPlanet = Math.max(0.05, this.sim.radius_vis, this.sim.radius_vis_scaled);
 	const rAtm = Math.max(rPlanet * 1.03, this.sim.radius_atm_vis);
 	b3d.atmMesh.scale.setScalar(rAtm);
+
+	let spinAngle = 0;
+	const rotPeriod = this.rotationPeriod?.as(T.units.Time.s) ?? 0;
+	if (Number.isFinite(rotPeriod) && rotPeriod !== 0) {
+		const rotationSpeed = -(2 * Math.PI / rotPeriod) * 1.15;
+		const rotation = (simTime * rotationSpeed) % (Math.PI * 2);
+		spinAngle = -rotation;
+	}
+
+	getBodyTiltQuaternion(this, _qTilt);
+	_qSpin.setFromAxisAngle(_zAxis, spinAngle);
+	b3d.atmMesh.quaternion.multiplyQuaternions(_qTilt, _qSpin);
 
 	const uniforms = b3d.atmMat.uniforms;
 	uniforms.uInnerRatio.value = utils.clamp(rPlanet / rAtm, 0.2, 0.98);
