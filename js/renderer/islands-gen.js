@@ -197,47 +197,73 @@ export default function generateIslandMap(oceanColor, landColor, oceanCover, lan
 }
 
 /**
- * Generates a seamless equirectangular spherical texture for a terrestrial planet.
+ * Generates seamless equirectangular spherical textures (albedo + material/normal data)
+ * for a terrestrial planet.
  */
-export function generateSphericalPlanetMap(oceanColor, landColor, oceanCover, scale = 1.8, width = 256, height = 128) {
+export function generateSphericalPlanetMap(
+	oceanColor,
+	landColor,
+	oceanCover,
+	oceanType = 'Dry',
+	scale = 1.8,
+	width = 256,
+	height = 128
+) {
 	FastNoise.reseed();
 
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
 	canvas.height = height;
 
+	const matCanvas = document.createElement('canvas');
+	matCanvas.width = width;
+	matCanvas.height = height;
+
 	const ctx = canvas.getContext('2d');
 	const imgData = ctx.createImageData(width, height);
 	const data = imgData.data;
 
+	const matCtx = matCanvas.getContext('2d');
+	const matImgData = matCtx.createImageData(width, height);
+	const matData = matImgData.data;
+
 	const hasOcean = oceanColor !== '#00000000' && oceanCover > 0;
+	const isDryBasin = !hasOcean || oceanType === 'Dry';
+	const isFrozen = oceanType.includes('frozen');
+	const isLava = oceanType === 'Lava';
+
 	const rgbOcean = hasOcean ? hexToRgb(oceanColor) : hexToRgb(landColor);
 	const rgbLand = hexToRgb(landColor);
 
-	const heights = new Float32Array(width * height);
+	const totalPixels = width * height;
+	const heights = new Float32Array(totalPixels);
+	const detailNoise = new Float32Array(totalPixels);
 	let index = 0;
 
 	for (let y = 0; y < height; y++) {
 		const v = (y + 0.5) / height;
-		const phi = (v - 0.5) * Math.PI; // [-pi/2, pi/2]
+		const phi = (v - 0.5) * Math.PI;
 		const cosPhi = Math.cos(phi);
 		const sinPhi = Math.sin(phi);
 
 		for (let x = 0; x < width; x++) {
 			const u = x / width;
-			const theta = u * Math.PI * 2; // [0, 2pi]
+			const theta = u * Math.PI * 2;
 
 			const sx = cosPhi * Math.cos(theta) * scale;
 			const sy = sinPhi * scale;
 			const sz = cosPhi * Math.sin(theta) * scale;
 
-			const n =
-				FastNoise.noise3D(sx, sy, sz) * 1.0 +
-				FastNoise.noise3D(sx * 2.1, sy * 2.1, sz * 2.1) * 0.5 +
-				FastNoise.noise3D(sx * 4.3, sy * 4.3, sz * 4.3) * 0.25 +
-				FastNoise.noise3D(sx * 8.7, sy * 8.7, sz * 8.7) * 0.125;
+			const n1 = FastNoise.noise3D(sx, sy, sz);
+			const n2 = FastNoise.noise3D(sx * 2.1, sy * 2.1, sz * 2.1);
+			const n3 = FastNoise.noise3D(sx * 4.3, sy * 4.3, sz * 4.3);
+			const n4 = FastNoise.noise3D(sx * 8.7, sy * 8.7, sz * 8.7);
+			const n5 = FastNoise.noise3D(sx * 17.3, sy * 17.3, sz * 17.3);
 
-			heights[index++] = n;
+			const ridge = 1.0 - Math.abs(n4);
+			heights[index] = n1 + n2 * 0.5 + n3 * 0.25 + n4 * 0.125 + n5 * 0.0625;
+			detailNoise[index] = ridge * 0.65 + (n5 * 0.5 + 0.5) * 0.35;
+			index++;
 		}
 	}
 
@@ -246,58 +272,174 @@ export function generateSphericalPlanetMap(oceanColor, landColor, oceanCover, sc
 	const maxH = sortedHeights[sortedHeights.length - 1] || 1;
 	const rangeH = Math.max(0.001, maxH - minH);
 
-	const oceanThresholdIndex = Math.floor(utils.clamp(oceanCover, 0, 1) * sortedHeights.length);
+	const clampedCover = utils.clamp(oceanCover, 0, 1);
+	const oceanThresholdIndex = Math.floor(clampedCover * sortedHeights.length);
 	const threshold = sortedHeights[Math.min(oceanThresholdIndex, sortedHeights.length - 1)];
+	const shoreTransition = rangeH * 0.025;
 
-	let pixelIndex = 0;
-	for (let i = 0; i < heights.length; i++) {
+	const normHeights = new Float32Array(totalPixels);
+	const oceanMasks = new Float32Array(totalPixels);
+	const featureFactors = new Float32Array(totalPixels);
+
+	for (let i = 0; i < totalPixels; i++) {
 		const h = heights[i];
-		const isOcean = hasOcean && (oceanCover >= 1.0 || h <= threshold);
+		const detail = detailNoise[i];
+		const isOcean = hasOcean && (clampedCover >= 1.0 || h <= threshold);
+
+		let mask = 0.0;
+		if (hasOcean && !isDryBasin) {
+			if (clampedCover >= 1.0) {
+				mask = 1.0;
+			} else if (shoreTransition > 1e-5) {
+				mask = utils.clamp((threshold - h) / shoreTransition + 0.5, 0.0, 1.0);
+			} else {
+				mask = isOcean ? 1.0 : 0.0;
+			}
+		}
+		oceanMasks[i] = mask;
 
 		let r, g, b;
+		let bumpHeight = 0.0;
+		let featureVal = 0.5;
+
 		if (isOcean) {
-			const depthFactor = threshold > minH ? (h - minH) / (threshold - minH) : 0.5;
-			const shade = 0.82 + 0.24 * depthFactor;
-			r = rgbOcean[0] * shade;
-			g = rgbOcean[1] * shade;
-			b = rgbOcean[2] * shade;
+			const depthFactor = threshold > minH ? utils.clamp((h - minH) / (threshold - minH), 0, 1) : 0.5;
+			featureVal = depthFactor;
+
+			if (isLava) {
+				const heatFactor = utils.clamp((1.0 - depthFactor * 0.45) * 0.55 + Math.pow(detail, 1.6) * 0.65, 0.0, 1.0);
+				featureVal = heatFactor;
+				const crustShade = 0.18 + 0.85 * Math.pow(heatFactor, 1.4);
+				r = rgbOcean[0] * crustShade + 35 * Math.pow(heatFactor, 3.0);
+				g = rgbOcean[1] * crustShade * (0.75 + 0.35 * heatFactor);
+				b = rgbOcean[2] * crustShade * 0.6;
+				bumpHeight = (1.0 - heatFactor) * 0.25;
+			} else if (isFrozen) {
+				const iceCrack = Math.pow(detail, 1.8);
+				featureVal = utils.clamp(depthFactor * 0.5 + iceCrack * 0.5, 0, 1);
+				const shade = 0.86 + 0.18 * depthFactor + 0.10 * (iceCrack - 0.5);
+				r = rgbOcean[0] * shade;
+				g = rgbOcean[1] * shade;
+				b = rgbOcean[2] * (shade + 0.03);
+				bumpHeight = 0.12 + iceCrack * 0.28;
+			} else if (isDryBasin) {
+				const depthShade = 0.84 + 0.20 * depthFactor;
+				r = rgbOcean[0] * depthShade;
+				g = rgbOcean[1] * depthShade;
+				b = rgbOcean[2] * depthShade;
+				bumpHeight = ((h - minH) / rangeH) * 0.75;
+				featureVal = (h - minH) / rangeH;
+			} else {
+				const shelf = Math.pow(depthFactor, 1.6);
+				const shade = 0.74 + 0.34 * shelf;
+				r = rgbOcean[0] * shade;
+				g = rgbOcean[1] * (shade + 0.04 * shelf);
+				b = rgbOcean[2] * (shade + 0.06 * shelf);
+				bumpHeight = 0.02 * (detail - 0.5);
+			}
 		} else {
-			const elevFactor = maxH > threshold ? (h - threshold) / (maxH - threshold) : (h - minH) / rangeH;
-			const shade = 0.86 + 0.28 * elevFactor;
+			const elevFactor = maxH > threshold
+				? utils.clamp((h - threshold) / (maxH - threshold), 0, 1)
+				: utils.clamp((h - minH) / rangeH, 0, 1);
+			featureVal = elevFactor;
+
+			const ridgeAccent = (detail - 0.5) * 0.12;
+			const shade = 0.82 + 0.34 * elevFactor + ridgeAccent;
 			r = rgbLand[0] * shade;
 			g = rgbLand[1] * shade;
 			b = rgbLand[2] * shade;
+			bumpHeight = 0.30 + 0.70 * Math.pow(elevFactor, 0.9) + (detail - 0.5) * 0.15;
 		}
 
-		const grain = 0.98 + 0.04 * Math.random();
-		data[pixelIndex]     = utils.clamp(Math.floor(r * grain), 0, 255);
-		data[pixelIndex + 1] = utils.clamp(Math.floor(g * grain), 0, 255);
-		data[pixelIndex + 2] = utils.clamp(Math.floor(b * grain), 0, 255);
-		data[pixelIndex + 3] = 255;
+		normHeights[i] = bumpHeight;
+		featureFactors[i] = utils.clamp(featureVal, 0, 1);
 
-		pixelIndex += 4;
+		const grain = 0.985 + 0.03 * Math.random();
+		const px = i * 4;
+		data[px]     = utils.clamp(Math.floor(r * grain), 0, 255);
+		data[px + 1] = utils.clamp(Math.floor(g * grain), 0, 255);
+		data[px + 2] = utils.clamp(Math.floor(b * grain), 0, 255);
+		data[px + 3] = 255;
+	}
+
+	const gradScale = 3.2;
+	for (let y = 0; y < height; y++) {
+		const yPrev = Math.max(0, y - 1);
+		const yNext = Math.min(height - 1, y + 1);
+		const v = (y + 0.5) / height;
+		const phi = (v - 0.5) * Math.PI;
+		const cosPhi = Math.max(0.22, Math.cos(phi));
+
+		for (let x = 0; x < width; x++) {
+			const xPrev = (x - 1 + width) % width;
+			const xNext = (x + 1) % width;
+
+			const idx = y * width + x;
+			const hL = normHeights[y * width + xPrev];
+			const hR = normHeights[y * width + xNext];
+			const hU = normHeights[yPrev * width + x];
+			const hD = normHeights[yNext * width + x];
+
+			const dHdu = ((hR - hL) * 0.5 * gradScale) / cosPhi;
+			const dHdv = (hU - hD) * 0.5 * gradScale;
+
+			const px = idx * 4;
+			matData[px]     = utils.clamp(Math.round((dHdu * 0.5 + 0.5) * 255), 0, 255);
+			matData[px + 1] = utils.clamp(Math.round((dHdv * 0.5 + 0.5) * 255), 0, 255);
+			matData[px + 2] = utils.clamp(Math.round(featureFactors[idx] * 255), 0, 255);
+			matData[px + 3] = utils.clamp(Math.round(oceanMasks[idx] * 255), 0, 255);
+		}
 	}
 
 	ctx.putImageData(imgData, 0, 0);
+	matCtx.putImageData(matImgData, 0, 0);
+
+	canvas.materialMap = matCanvas;
 	return canvas;
 }
 
 /**
- * Generates a zonal banded cloud texture for gas/ice giants and brown dwarfs.
+ * Generates a zonal banded cloud texture and gas structure data map for gas/ice giants and brown dwarfs.
+ *
+ * Material data map channels (RGBA):
+ * - R: dBand/du cloud gradient encoded in [0..255] (128 = flat)
+ * - G: dBand/dv cloud gradient encoded in [0..255] (128 = flat)
+ * - B: cloud deck thickness / opacity [0..255] (high = bright dense zone, low = deep warm belt)
+ * - A: local vortex / turbulence intensity [0..255]
  */
-export function generateGiantBandMap(baseColor, width = 256, height = 128) {
+export function generateGiantBandMap(baseColor, planetType = '', width = 256, height = 128) {
 	FastNoise.reseed();
 
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
 	canvas.height = height;
 
+	const matCanvas = document.createElement('canvas');
+	matCanvas.width = width;
+	matCanvas.height = height;
+
 	const ctx = canvas.getContext('2d');
 	const imgData = ctx.createImageData(width, height);
 	const data = imgData.data;
 
+	const matCtx = matCanvas.getContext('2d');
+	const matImgData = matCtx.createImageData(width, height);
+	const matData = matImgData.data;
+
 	const rgb = hexToRgb(baseColor);
-	let pixelIndex = 0;
+	const isIceType = planetType === 'Ice Giant' || planetType === 'Mini-Neptune';
+	const isBrownDwarf = planetType === 'Brown Dwarf';
+
+	const bandContrast = isIceType ? 0.09 : isBrownDwarf ? 0.18 : 0.15;
+	const bandFreq1 = isIceType ? 9.0 : 14.0;
+	const bandFreq2 = isIceType ? 19.0 : 29.0;
+
+	const totalPixels = width * height;
+	const cloudHeights = new Float32Array(totalPixels);
+	const cloudThickness = new Float32Array(totalPixels);
+	const vortexField = new Float32Array(totalPixels);
+
+	let index = 0;
 
 	for (let y = 0; y < height; y++) {
 		const v = (y + 0.5) / height;
@@ -306,33 +448,84 @@ export function generateGiantBandMap(baseColor, width = 256, height = 128) {
 		const sinPhi = Math.sin(phi);
 
 		const bandBase =
-			Math.sin(phi * 14.0) * 0.5 +
-			Math.cos(phi * 29.0) * 0.3 +
+			Math.sin(phi * bandFreq1) * 0.5 +
+			Math.cos(phi * bandFreq2) * 0.3 +
 			FastNoise.noise2D(0.5, sinPhi * 6.0) * 0.4;
+
+		const jetShear = Math.cos(phi * bandFreq1) * 0.35;
 
 		for (let x = 0; x < width; x++) {
 			const u = x / width;
-			const theta = u * Math.PI * 2;
+			const theta = u * Math.PI * 2 + jetShear;
 
 			const sx = cosPhi * Math.cos(theta);
 			const sy = sinPhi;
 			const sz = cosPhi * Math.sin(theta);
 
-			const turbulence =
-				FastNoise.noise3D(sx * 2.5, sy * 9.0, sz * 2.5) * 0.35 +
-				FastNoise.noise3D(sx * 5.0, sy * 16.0, sz * 5.0) * 0.15;
+			const turb1 = FastNoise.noise3D(sx * 2.5, sy * 9.0, sz * 2.5);
+			const turb2 = FastNoise.noise3D(sx * 5.2, sy * 16.0, sz * 5.2);
+			const turb3 = FastNoise.noise3D(sx * 10.5, sy * 28.0, sz * 10.5);
 
-			const mod = 1.0 + (bandBase + turbulence) * 0.14;
+			const turbulence = turb1 * 0.35 + turb2 * 0.16 + turb3 * 0.07;
 
-			data[pixelIndex]     = utils.clamp(Math.floor(rgb[0] * mod), 0, 255);
-			data[pixelIndex + 1] = utils.clamp(Math.floor(rgb[1] * mod), 0, 255);
-			data[pixelIndex + 2] = utils.clamp(Math.floor(rgb[2] * mod), 0, 255);
-			data[pixelIndex + 3] = 255;
+			const latMask = Math.pow(cosPhi, 1.5);
+			const stormRaw = FastNoise.noise3D(sx * 3.8 + 7.1, sy * 6.5 - 3.4, sz * 3.8 + 1.9);
+			const storm = Math.max(0.0, stormRaw - 0.45) * 1.8 * latMask;
 
-			pixelIndex += 4;
+			const combined = bandBase + turbulence + storm * 0.45;
+			const mod = 1.0 + combined * bandContrast;
+
+			const beltShift = combined * bandContrast;
+			const r = rgb[0] * (mod + beltShift * 0.18);
+			const g = rgb[1] * mod;
+			const b = rgb[2] * (mod - beltShift * 0.12);
+
+			const px = index * 4;
+			data[px]     = utils.clamp(Math.floor(r), 0, 255);
+			data[px + 1] = utils.clamp(Math.floor(g), 0, 255);
+			data[px + 2] = utils.clamp(Math.floor(b), 0, 255);
+			data[px + 3] = 255;
+
+			const normDeck = utils.clamp(0.5 + combined * 0.35, 0.0, 1.0);
+			cloudHeights[index] = normDeck;
+			cloudThickness[index] = normDeck;
+			vortexField[index] = utils.clamp(Math.abs(turbulence) * 1.4 + storm * 0.7, 0.0, 1.0);
+			index++;
+		}
+	}
+
+	const gradScale = 1.8;
+	for (let y = 0; y < height; y++) {
+		const yPrev = Math.max(0, y - 1);
+		const yNext = Math.min(height - 1, y + 1);
+		const v = (y + 0.5) / height;
+		const phi = (v - 0.5) * Math.PI;
+		const cosPhi = Math.max(0.25, Math.cos(phi));
+
+		for (let x = 0; x < width; x++) {
+			const xPrev = (x - 1 + width) % width;
+			const xNext = (x + 1) % width;
+
+			const idx = y * width + x;
+			const hL = cloudHeights[y * width + xPrev];
+			const hR = cloudHeights[y * width + xNext];
+			const hU = cloudHeights[yPrev * width + x];
+			const hD = cloudHeights[yNext * width + x];
+
+			const dHdu = ((hR - hL) * 0.5 * gradScale) / cosPhi;
+			const dHdv = (hU - hD) * 0.5 * gradScale;
+
+			const px = idx * 4;
+			matData[px]     = utils.clamp(Math.round((dHdu * 0.5 + 0.5) * 255), 0, 255);
+			matData[px + 1] = utils.clamp(Math.round((dHdv * 0.5 + 0.5) * 255), 0, 255);
+			matData[px + 2] = utils.clamp(Math.round(cloudThickness[idx] * 255), 0, 255);
+			matData[px + 3] = utils.clamp(Math.round(vortexField[idx] * 255), 0, 255);
 		}
 	}
 
 	ctx.putImageData(imgData, 0, 0);
+	matCtx.putImageData(matImgData, 0, 0);
+
+	canvas.materialMap = matCanvas;
 	return canvas;
 }

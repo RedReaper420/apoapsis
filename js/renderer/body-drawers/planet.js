@@ -21,15 +21,34 @@ function getPlanetGeometry() {
 
 const PLANET_VERTEX_SHADER = `
 	varying vec2 vUv;
+	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
+	varying vec3 vWorldTangent;
+	varying vec3 vWorldBitangent;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
 	void main() {
 		vUv = uv;
-		// Since scale is uniform, mat3(modelMatrix) * normal preserves direction
-		vWorldNormal = normalize(mat3(modelMatrix) * normal);
-		vRelScenePos = mat3(modelMatrix) * position;
+		vLocalPos = position;
+
+		mat3 rotMat = mat3(modelMatrix);
+		vWorldNormal = normalize(rotMat * normal);
+
+		// Local poles are along +Z/-Z, equator lies in XY plane
+		vec3 localTangent = vec3(-position.y, position.x, 0.0);
+		float tLen = length(localTangent);
+		if (tLen < 1e-4) {
+			localTangent = vec3(1.0, 0.0, 0.0);
+		} else {
+			localTangent /= tLen;
+		}
+		vec3 localBitangent = normalize(cross(normal, localTangent));
+
+		vWorldTangent = normalize(rotMat * localTangent);
+		vWorldBitangent = normalize(rotMat * localBitangent);
+
+		vRelScenePos = rotMat * position;
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
@@ -38,9 +57,19 @@ const PLANET_VERTEX_SHADER = `
 
 const PLANET_FRAGMENT_SHADER = `
 	uniform sampler2D uMap;
+	uniform sampler2D uMaterialMap;
 	uniform vec3 uBaseColor;
+	uniform vec3 uOceanColor;
 	uniform bool uHasMap;
+	uniform bool uHasMaterialMap;
 	uniform bool uEnableLighting;
+	uniform int uSurfaceMode; // 0 = Terrestrial, 1 = Gas planet
+	uniform int uOceanType;   // 0 = Dry, 1 = Liquid, 2 = Ice (frozen), 3 = Lava
+	uniform float uLandRoughness;
+	uniform float uLandMetalness;
+	uniform float uBumpStrength;
+	uniform float uAtmFactor;
+	uniform float uGasBandContrast;
 	uniform int uStarCount;
 	uniform vec3 uStarDirs[4];
 	uniform vec3 uStarColors[4];
@@ -49,48 +78,248 @@ const PLANET_FRAGMENT_SHADER = `
 	${SHADOW_GLSL_UNIFORMS}
 
 	varying vec2 vUv;
+	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
+	varying vec3 vWorldTangent;
+	varying vec3 vWorldBitangent;
 	varying vec3 vViewDir;
 	varying vec3 vRelScenePos;
 
 	${SHADOW_GLSL_FUNCTIONS}
 
-	void main() {
-		vec3 surfaceColor = uHasMap ? texture2D(uMap, vUv).rgb : uBaseColor;
-		vec3 normal = normalize(vWorldNormal);
-		vec3 viewDir = normalize(vViewDir);
+	vec3 shadeTerrestrial(
+		vec3 surfaceColor,
+		vec3 geomNormal,
+		vec3 tangent,
+		vec3 bitangent,
+		vec3 viewDir,
+		float ndotv,
+		vec2 grad,
+		float featureVal,
+		float oceanMask
+	) {
+		bool hasFluidOrIce = (uOceanType != 0) && (oceanMask > 0.001);
+		float effMask = hasFluidOrIce ? oceanMask : 0.0;
 
-		vec3 finalLight = vec3(1.0);
+		float oceanBumpScale = (uOceanType == 1) ? 0.05 : (uOceanType == 2 ? 0.45 : 0.35);
+		float localBump = uBumpStrength * mix(1.0, oceanBumpScale, effMask);
+		vec3 bumpedNormal = normalize(geomNormal - (tangent * grad.x + bitangent * grad.y) * localBump);
+		vec3 oceanNormal = (uOceanType == 1)
+			? normalize(mix(geomNormal, bumpedNormal, 0.12))
+			: bumpedNormal;
+
+		vec3 shaded = surfaceColor;
+
 		if (uEnableLighting) {
-			// Base ambient light on night side (matches hsl(0, 0%, 10%))
-			vec3 accumLight = vec3(0.10);
+			vec3 landDiffuseAccum = vec3(0.09);
+			vec3 landSpecAccum = vec3(0.0);
+			vec3 oceanDiffuseAccum = vec3(0.09);
+			vec3 oceanSpecAccum = vec3(0.0);
+
+			float landShininess = mix(42.0, 8.0, uLandRoughness);
+			float landSpecStrength = mix(0.04, 0.28, uLandMetalness) * (1.0 - 0.65 * uLandRoughness);
+
+			float oceanShininess = (uOceanType == 1) ? 96.0 : (uOceanType == 2 ? 36.0 : 20.0);
+			float oceanF0 = (uOceanType == 1) ? 0.035 : (uOceanType == 2 ? 0.055 : 0.03);
+			float oceanSpecStrength = (uOceanType == 1) ? 0.75 : (uOceanType == 2 ? 0.42 : 0.18);
+			float fresnelOcean = oceanF0 + (1.0 - oceanF0) * pow(1.0 - ndotv, 4.0);
 
 			for (int i = 0; i < 4; i++) {
 				if (i >= uStarCount) break;
 				vec3 lHat = normalize(uStarDirs[i]);
-				float ndotl = dot(normal, lHat);
-				// Soft terminator matching the original linear gradient across the hemisphere
-				float diff = smoothstep(-0.22, 0.85, ndotl);
-				float starVis = diff > 0.0001
-					? evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i])
-					: 1.0;
-				accumLight += uStarColors[i] * (uStarIntensities[i] * diff * starVis);
+				vec3 starCol = uStarColors[i];
+				float starInt = uStarIntensities[i];
+
+				float ndotlGeom = dot(geomNormal, lHat);
+				float terminatorGuard = smoothstep(-0.28, 0.15, ndotlGeom);
+				if (terminatorGuard <= 0.0001) continue;
+
+				float starVis = evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i]);
+				float activeInt = starInt * starVis;
+
+				float ndotlLand = dot(bumpedNormal, lHat);
+				float diffLand = smoothstep(-0.20 - 0.08 * uAtmFactor, 0.85, ndotlLand) * terminatorGuard;
+				float airlessBoost = mix(pow(max(0.0, diffLand), 0.82), diffLand, uAtmFactor);
+				landDiffuseAccum += starCol * (activeInt * airlessBoost);
+
+				vec3 halfVec = normalize(lHat + viewDir);
+				float ndothLand = max(0.0, dot(bumpedNormal, halfVec));
+				float specLand = pow(ndothLand, landShininess) * landSpecStrength * max(0.0, ndotlLand) * terminatorGuard;
+				landSpecAccum += starCol * (activeInt * specLand);
+
+				if (effMask > 0.001) {
+					float ndotlOcean = dot(oceanNormal, lHat);
+					float diffOcean = smoothstep(-0.22, 0.85, ndotlOcean) * terminatorGuard;
+
+					if (uOceanType == 2) {
+						float sssWrap = smoothstep(-0.38, 0.35, ndotlGeom) * (1.0 - smoothstep(0.0, 0.55, ndotlGeom));
+						vec3 iceSssColor = mix(starCol, vec3(0.65, 0.88, 1.0) * starCol, 0.55);
+						oceanDiffuseAccum += iceSssColor * (activeInt * sssWrap * 0.22);
+					}
+
+					oceanDiffuseAccum += starCol * (activeInt * diffOcean);
+
+					float ndothOcean = max(0.0, dot(oceanNormal, halfVec));
+					float specCore = pow(ndothOcean, oceanShininess);
+					float specBroad = (uOceanType == 1 || uOceanType == 2)
+						? 0.18 * pow(ndothOcean, oceanShininess * 0.22)
+						: 0.0;
+					float specFactor = (specCore + specBroad) * oceanSpecStrength * (0.35 + 0.65 * fresnelOcean);
+					specFactor *= smoothstep(-0.05, 0.25, ndotlOcean) * terminatorGuard;
+					oceanSpecAccum += starCol * (activeInt * specFactor);
+				}
 			}
-			finalLight = min(vec3(1.35), accumLight);
+
+			vec3 landLit = surfaceColor * min(vec3(1.35), landDiffuseAccum) + landSpecAccum;
+			vec3 oceanLit = surfaceColor * min(vec3(1.35), oceanDiffuseAccum) + oceanSpecAccum;
+
+			if (uOceanType == 1 && effMask > 0.001) {
+				vec3 horizonTint = mix(uOceanColor, vec3(0.75, 0.88, 1.0), 0.35);
+				oceanLit = mix(oceanLit, horizonTint * min(vec3(1.2), oceanDiffuseAccum), fresnelOcean * 0.22);
+			} else if (uOceanType == 2 && effMask > 0.001) {
+				oceanLit += vec3(0.80, 0.92, 1.0) * min(vec3(1.2), oceanDiffuseAccum) * (fresnelOcean * 0.16);
+			}
+
+			shaded = mix(landLit, oceanLit, effMask);
 		}
 
-		vec3 shaded = surfaceColor * finalLight;
+		if (uOceanType == 3 && effMask > 0.001) {
+			float lavaHeat = clamp(featureVal, 0.0, 1.0);
+			vec3 hotLavaCol = mix(uOceanColor, vec3(1.0, 0.72, 0.22), pow(lavaHeat, 1.8));
+			float lavaGlow = (0.32 + 0.85 * pow(lavaHeat, 1.5)) * effMask;
+			shaded = max(shaded, hotLavaCol * lavaGlow) + hotLavaCol * (lavaGlow * 0.35);
+		}
 
-		// Thermal glow for super-hot (>700K) planets
+		return shaded;
+	}
+
+	vec3 shadeGasPlanet(
+		vec3 surfaceColor,
+		vec3 geomNormal,
+		vec3 tangent,
+		vec3 bitangent,
+		float ndotv,
+		vec2 grad,
+		float cloudDeck
+	) {
+		vec3 cloudNormal = normalize(geomNormal - (tangent * grad.x + bitangent * grad.y) * (0.16 * uGasBandContrast));
+		float limbFactor = pow(ndotv, 0.28);
+		float limbHaze = pow(1.0 - ndotv, 2.6);
+
+		if (!uEnableLighting) {
+			return surfaceColor * (0.82 + 0.20 * limbFactor);
+		}
+
+		vec3 gasLightAccum = vec3(0.10);
+		vec3 rimScatterAccum = vec3(0.0);
+
+		for (int i = 0; i < 4; i++) {
+			if (i >= uStarCount) break;
+			vec3 lHat = normalize(uStarDirs[i]);
+			vec3 starCol = uStarColors[i];
+			float starInt = uStarIntensities[i];
+
+			float ndotl = dot(cloudNormal, lHat);
+			float ndotlSphere = dot(geomNormal, lHat);
+
+			float diff = smoothstep(-0.32, 0.82, ndotl) * (0.94 + 0.12 * cloudDeck);
+			float starVis = diff > 0.0001
+				? evalStarShadow(i, vRelScenePos, lHat, uStarShadowInfo[i])
+				: 1.0;
+			float activeInt = starInt * starVis;
+
+			gasLightAccum += starCol * (activeInt * diff);
+			float crescentMask = smoothstep(-0.15, 0.45, ndotlSphere);
+			rimScatterAccum += starCol * (activeInt * crescentMask * limbHaze * 0.24);
+		}
+
+		vec3 finalGasLight = min(vec3(1.35), gasLightAccum);
+		vec3 limbAdjustedColor = surfaceColor * (0.76 + 0.28 * limbFactor);
+		vec3 gasHazeColor = mix(surfaceColor, vec3(0.88, 0.94, 1.0), 0.30);
+		return limbAdjustedColor * finalGasLight + gasHazeColor * rimScatterAccum;
+	}
+
+	void main() {
+		vec3 surfaceColor = uHasMap ? texture2D(uMap, vUv).rgb : uBaseColor;
+		vec4 matSample = uHasMaterialMap ? texture2D(uMaterialMap, vUv) : vec4(0.5, 0.5, 0.5, 0.0);
+
+		vec3 geomNormal = normalize(vWorldNormal);
+		vec3 tangent = normalize(vWorldTangent);
+		vec3 bitangent = normalize(vWorldBitangent);
+		vec3 viewDir = normalize(vViewDir);
+		float ndotv = clamp(dot(geomNormal, viewDir), 0.0, 1.0);
+
+		vec2 grad = (matSample.rg - 0.5) * 2.0;
+		float featureVal = matSample.b;
+		float oceanMask = matSample.a;
+
+		vec3 shaded = (uSurfaceMode == 0)
+			? shadeTerrestrial(surfaceColor, geomNormal, tangent, bitangent, viewDir, ndotv, grad, featureVal, oceanMask)
+			: shadeGasPlanet(surfaceColor, geomNormal, tangent, bitangent, ndotv, grad, featureVal);
+
+		// Thermal glow for super-hot (>700K) planets and Brown Dwarfs
 		if (uGlowColor.a > 0.001) {
-			float centerFactor = clamp(dot(normal, viewDir), 0.0, 1.0);
-			vec3 hotCore = mix(uGlowColor.rgb, vec3(1.0, 1.0, 0.5), pow(centerFactor, 2.0) * 0.6);
-			shaded += hotCore * uGlowColor.a * 0.85;
+			float centerFactor = clamp(ndotv, 0.0, 1.0);
+			vec3 hotCore = mix(uGlowColor.rgb, vec3(1.0, 0.95, 0.55), pow(centerFactor, 2.0) * 0.6);
+			float trans = (uSurfaceMode == 1) ? mix(1.35, 0.55, featureVal) : mix(1.15, 0.80, featureVal);
+			shaded += hotCore * (uGlowColor.a * 0.85 * trans);
 		}
 
 		gl_FragColor = vec4(shaded, 1.0);
 	}
 `;
+
+/**
+ * Resolves shader material constants from physical planet properties.
+ * @param {T.Planet} planet
+ */
+function getPlanetMaterialParams(planet) {
+	const isTerrestrial = planet.type === T.planetTypes.Terrestrial;
+	const surfaceMode = isTerrestrial ? 0 : 1;
+
+	let oceanType = 0; // 0 = Dry
+	if (isTerrestrial && planet.ocean && planet.ocean !== 'Dry' && (planet.oceanCover > 0)) {
+		if (planet.ocean === 'Lava') {
+			oceanType = 3;
+		} else if (planet.ocean.includes('frozen')) {
+			oceanType = 2;
+		} else {
+			oceanType = 1;
+		}
+	}
+
+	const fIron = planet.core?.composition?.iron ?? 0.2;
+	const fIce = planet.core?.composition?.ice ?? 0.0;
+	const nonIce = Math.max(0.01, 1.0 - fIce);
+	const ironRatio = utils.clamp(fIron / nonIce, 0.0, 1.0);
+
+	const landMetalness = utils.clamp(0.05 + ironRatio * 0.75, 0.0, 0.85);
+	const landRoughness = utils.clamp(0.88 - ironRatio * 0.30, 0.45, 0.92);
+
+	let bumpStrength = 0.28;
+	if (isTerrestrial && planet.mountainHeight && planet.radius) {
+		const mHeight = planet.mountainHeight.as(T.units.Dist.m);
+		const pRadius = Math.max(1.0, planet.radius.as(T.units.Dist.m));
+		const relRelief = mHeight / pRadius;
+		bumpStrength = utils.clamp(0.18 + Math.pow(relRelief * 450.0, 0.45) * 0.35, 0.14, 0.65);
+	}
+
+	const atmPress = planet.atmosphere?.pressure?.as(T.units.Press.atm) ?? 0;
+	const atmFactor = utils.clamp(1.0 - Math.exp(-atmPress * 1.2), 0.0, 1.0);
+
+	const isIceGiant = planet.type === T.planetTypes.IceGiant || planet.type === T.planetTypes.MiniNeptune;
+	const gasBandContrast = isIceGiant ? 0.55 : 1.0;
+
+	return {
+		surfaceMode,
+		oceanType,
+		landRoughness,
+		landMetalness,
+		bumpStrength,
+		atmFactor,
+		gasBandContrast
+	};
+}
 
 /**
  * Updates or creates the 3D sphere mesh for a planet.
@@ -105,22 +334,45 @@ export default function drawPlanet(simTime = 0) {
 
 	if (!b3d.planetMesh) {
 		const c = utils.parseColor(this.color);
+		const oc = utils.parseColor(this.oceanColor || this.color);
+
 		let mapTexture = null;
+		let materialTexture = null;
+
 		if (this.sim.islandMap) {
 			mapTexture = new THREE.CanvasTexture(this.sim.islandMap);
 			mapTexture.wrapS = THREE.RepeatWrapping;
 			mapTexture.wrapT = THREE.ClampToEdgeWrapping;
 			mapTexture.needsUpdate = true;
+
+			if (this.sim.islandMap.materialMap) {
+				materialTexture = new THREE.CanvasTexture(this.sim.islandMap.materialMap);
+				materialTexture.wrapS = THREE.RepeatWrapping;
+				materialTexture.wrapT = THREE.ClampToEdgeWrapping;
+				materialTexture.needsUpdate = true;
+			}
 		}
+
+		const matParams = getPlanetMaterialParams(this);
 
 		const mat = new THREE.ShaderMaterial({
 			vertexShader: PLANET_VERTEX_SHADER,
 			fragmentShader: PLANET_FRAGMENT_SHADER,
 			uniforms: {
 				uMap: { value: mapTexture },
+				uMaterialMap: { value: materialTexture },
 				uBaseColor: { value: new THREE.Vector3(c.r / 255, c.g / 255, c.b / 255) },
+				uOceanColor: { value: new THREE.Vector3(oc.r / 255, oc.g / 255, oc.b / 255) },
 				uHasMap: { value: Boolean(mapTexture) },
+				uHasMaterialMap: { value: Boolean(materialTexture) },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
+				uSurfaceMode: { value: matParams.surfaceMode },
+				uOceanType: { value: matParams.oceanType },
+				uLandRoughness: { value: matParams.landRoughness },
+				uLandMetalness: { value: matParams.landMetalness },
+				uBumpStrength: { value: matParams.bumpStrength },
+				uAtmFactor: { value: matParams.atmFactor },
+				uGasBandContrast: { value: matParams.gasBandContrast },
 				uStarCount: { value: 1 },
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
 				uStarColors: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },

@@ -199,6 +199,9 @@ class Renderer {
 					if (child.material.uniforms?.uMap?.value) {
 						child.material.uniforms.uMap.value.dispose();
 					}
+					if (child.material.uniforms?.uMaterialMap?.value) {
+						child.material.uniforms.uMaterialMap.value.dispose();
+					}
 					child.material.dispose();
 				}
 			}
@@ -286,9 +289,10 @@ class Renderer {
 					? generateSphericalPlanetMap(
 						body.oceanColor || '#00000000',
 						body.color,
-						Number(body.oceanCoverVisual || 0)
+						Number(body.oceanCoverVisual || 0),
+						body.ocean || 'Dry'
 					)
-					: generateGiantBandMap(body.color);
+					: generateGiantBandMap(body.color, body.type);
 			}
 
 			Object.defineProperty(body, 'sim', {
