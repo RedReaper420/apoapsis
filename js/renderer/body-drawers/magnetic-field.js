@@ -118,9 +118,10 @@ export default function drawMagneticField() {
 				const parentPos = this.parentBody.position.absolute;
 				const rx = parentPos.x - myPos.x;
 				const ry = parentPos.y - myPos.y;
-				// Tangent direction (-90 deg from parent vector in orbital plane)
-				dirX = ry;
-				dirY = -rx;
+				const sign = this.genData?.retrograde ? -1 : 1;
+				// Tail points opposite to orbital motion so the bow shock (-X) faces forward along the orbit
+				dirX = -ry * sign;
+				dirY = rx * sign;
 			}
 		}
 	}
