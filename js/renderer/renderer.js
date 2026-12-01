@@ -5,6 +5,7 @@ import events from "../data/events.js";
 
 import * as utils from "../utils/utils.js";
 import * as T from "../data/types.js";
+import consts from "../data/consts.js";
 
 import { getKeplerianPosition } from "./kepler.js";
 import { setDrawFunctions } from "./body-drawers.js";
@@ -46,7 +47,7 @@ class Renderer {
 		this.lastRealTime = 0;
 		this.simTimeSeconds = 0;
 		this.timeMultiplier = 86400;
-		this.pause = false;
+		this.pause = consts.UI_SIM_PAUSE_VAL_DEF;
 
 		this.currentSystem = null;
 		window.apoapsis_system = null;
@@ -80,21 +81,21 @@ class Renderer {
 		this.idleMax = 1.0;
 		this.settingsOpen = false;
 
-		this.setting_camera3D = true;
-		this.setting_surfaceLock = false;
-		this.setting_enableLighting = true;
-		this.setting_applyHDR = true;
-		this.setting_enableBloom = true;
-		this.setting_showMagnetospheres = true;
-		this.setting_showAtmospheres = true;
-		this.setting_showHabitableZone = false;
-		this.setting_showStarsCorona = true;
-		this.setting_trueStarsRotation = true;
-		this.setting_showGrid = false;
-		this.setting_applyScaling = true;
-		this.setting_showMarkers = true;
-		this.setting_keepUIVisibile = true;
-		this.setting_drawTrails = 1;
+		this.setting_camera3D = consts.UI_SIM_CAMERA_3D_VAL_DEF;
+		this.setting_surfaceLock = consts.UI_SIM_SURFACE_LOCK_VAL_DEF;
+		this.setting_enableLighting = consts.UI_SIM_ENABLE_LIGHTING_VAL_DEF;
+		this.setting_applyHDR = consts.UI_SIM_APPLY_HDR_VAL_DEF;
+		this.setting_enableBloom = consts.UI_SIM_ENABLE_BLOOM_VAL_DEF;
+		this.setting_showMagnetospheres = consts.UI_SIM_SHOW_MAGNETOSPHERES_VAL_DEF;
+		this.setting_showAtmospheres = consts.UI_SIM_SHOW_ATMOSPHERES_VAL_DEF;
+		this.setting_showHabitableZone = consts.UI_SIM_SHOW_HABITABLE_ZONE_VAL_DEF;
+		this.setting_showStarsCorona = consts.UI_SIM_SHOW_STARS_CORONA_VAL_DEF;
+		this.setting_trueStarsRotation = consts.UI_SIM_TRUE_STARS_ROTATION_VAL_DEF;
+		this.setting_showGrid = consts.UI_SIM_SHOW_GRID_VAL_DEF;
+		this.setting_applyScaling = consts.UI_SIM_APPLY_SCALING_VAL_DEF;
+		this.setting_showMarkers = consts.UI_SIM_SHOW_MARKERS_VAL_DEF;
+		this.setting_keepUIVisibile = consts.UI_SIM_KEEP_UI_VISIBLE_VAL_DEF;
+		this.setting_drawTrails = consts.UI_SIM_DRAW_TRAILS_VAL_DEF;
 
 		window.addEventListener('resize', (e) => { this.resizeCanvas(e); });
 		this.resizeCanvas();
@@ -138,6 +139,10 @@ class Renderer {
 		this.trackedBodyElement = null;
 
 		this.warpSlider = document.getElementById('warpSlider');
+		this.warpSlider.min = consts.UI_SIM_TIME_WARP_LIM_MIN;
+		this.warpSlider.max = consts.UI_SIM_TIME_WARP_LIM_MAX;
+		this.warpSlider.step = consts.UI_SIM_TIME_WARP_STEP;
+		this.warpSlider.value = consts.UI_SIM_TIME_WARP_VAL_DEF;
 		this.warpDisplay = document.getElementById('warpDisplay');
 		this.warpSlider.addEventListener('input', (e) => { this.updateWarpSpeed(e); });
 

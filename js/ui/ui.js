@@ -8,6 +8,7 @@ import "./settings.js";
 import { saveDocument } from "./document.js";
 import "./script-selector.js";
 import * as T from "../data/types.js";
+import consts from "../data/consts.js";
 
 //#region | Toasts
 
@@ -206,9 +207,48 @@ settingsLoader.addEventListener('change', async () => {
 	}
 });
 
-// Click event emitting for buttons
+// Simulation settings buttons initialization and click event emitting for buttons
+const simToggleDefaults = {
+	pause: consts.UI_SIM_PAUSE_VAL_DEF,
+	setting_surfaceLock: consts.UI_SIM_SURFACE_LOCK_VAL_DEF,
+	setting_enableLighting: consts.UI_SIM_ENABLE_LIGHTING_VAL_DEF,
+	setting_applyHDR: consts.UI_SIM_APPLY_HDR_VAL_DEF,
+	setting_enableBloom: consts.UI_SIM_ENABLE_BLOOM_VAL_DEF,
+	setting_showMagnetospheres: consts.UI_SIM_SHOW_MAGNETOSPHERES_VAL_DEF,
+	setting_showAtmospheres: consts.UI_SIM_SHOW_ATMOSPHERES_VAL_DEF,
+	setting_showGrid: consts.UI_SIM_SHOW_GRID_VAL_DEF,
+	setting_showHabitableZone: consts.UI_SIM_SHOW_HABITABLE_ZONE_VAL_DEF,
+	setting_showStarsCorona: consts.UI_SIM_SHOW_STARS_CORONA_VAL_DEF,
+	setting_trueStarsRotation: consts.UI_SIM_TRUE_STARS_ROTATION_VAL_DEF,
+	setting_applyScaling: consts.UI_SIM_APPLY_SCALING_VAL_DEF,
+	setting_showMarkers: consts.UI_SIM_SHOW_MARKERS_VAL_DEF,
+	setting_keepUIVisibile: consts.UI_SIM_KEEP_UI_VISIBLE_VAL_DEF,
+};
+
+function updatePauseButtonIcon(button) {
+	button.innerHTML = button.classList.contains('on') ? '▶️' : '⏸️';
+}
+
+function updateDrawTrailsButtonIcon(button) {
+	switch (Number(button.dataset.currentSetting)) {
+		case 0: button.innerHTML = '⚫'; break;
+		case 1: button.innerHTML = '💫'; break;
+		case 2: button.innerHTML = '🌠'; break;
+	}
+}
+
 const buttons = Array.from(document.getElementsByTagName('button'));
 buttons.forEach(button => {
+	if (Object.hasOwn(simToggleDefaults, button.name)) {
+		button.classList.toggle('on', Boolean(simToggleDefaults[button.name]));
+		if (button.name === 'pause')
+			updatePauseButtonIcon(button);
+	}
+	else if (button.name === 'setting_drawTrails') {
+		button.dataset.currentSetting = String(consts.UI_SIM_DRAW_TRAILS_VAL_DEF);
+		updateDrawTrailsButtonIcon(button);
+	}
+
 	button.addEventListener('click', (e) => {
 		// Buttons can contain nested elements (e.g. the ⚙️ glyph), so use currentTarget.
 		eventBus.emit(events.UI.ButtonClick, { data: e.currentTarget });
@@ -303,7 +343,7 @@ function handleButtonClick(button) {
 		}
 
 		case 'pause':
-			button.innerHTML = button.classList.contains('on') ? '▶️' : '⏸️';
+			updatePauseButtonIcon(button);
 		case 'setting_surfaceLock':
 		case 'setting_enableLighting':
 		case 'setting_applyHDR':
@@ -322,11 +362,7 @@ function handleButtonClick(button) {
 		}
 
 		case 'setting_drawTrails': {
-			switch (Number(button.dataset.currentSetting)) {
-				case 0: button.innerHTML = '⚫'; break;
-				case 1: button.innerHTML = '💫'; break;
-				case 2: button.innerHTML = '🌠'; break;
-			}
+			updateDrawTrailsButtonIcon(button);
 			eventBus.emit(events.UI.SettingToggle, { setting: button.name, value: Number(button.dataset.currentSetting) });
 			break;
 		}
