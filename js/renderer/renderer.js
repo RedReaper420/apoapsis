@@ -531,6 +531,9 @@ class Renderer {
 			// occupies 1/3 of the smaller screen dimension: (2 * R) / mpp = minScreenDim / 3
 			this.targetMetersPerPixel = (6 * radius) / minScreenDim;
 		}
+		else {
+			this.targetMetersPerPixel = Math.max(this.targetMetersPerPixel, (12 * radius) / minScreenDim);
+		}
 
 		this.trackedBody = body;
 
