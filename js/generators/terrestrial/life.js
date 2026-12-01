@@ -107,11 +107,60 @@ export function calculateLife(planet, lifeChance) {
 		return lifeLevel;
 	}
 	
-	// Assumed that if a planet has turned into a snowball after the GOE, it will never ever melt the ice
-	if (planet.ocean.includes('frozen'))
+	// Assumed that if a planet has turned into a snowball or lost its water ocean after the GOE, complex life cannot emerge
+	if (planet.ocean.includes('frozen') || !planet.ocean.includes('Water'))
 		return lifeLevel;
 
-	expTime /= 1.2; // Cambrian explosion expected time is 1500 Myr
+	// ====== COMPLEX LIFE GATES & MODIFIERS ======
+
+	const T_surf = planet.temperature.as(T.units.Temp.K);
+	const P_surf = planet.atmosphere.pressure.as(T.units.Press.atm);
+	const comp = planet.atmosphere.composition;
+	const F_tidal = planet.F_tidal ? planet.F_tidal.total : 0;
+
+	// Complex eukaryotic metabolism & protein stability thermal window (-5°C .. +52°C)
+	if ((T_surf < 268) || (T_surf > 325))
+		return lifeLevel;
+
+	// Deep panthalassic ocean with high-pressure ice (Ice VI/VII) sealing the mantle prevents mineral & phosphorus cycling
+	if ((planet.oceanCover >= 1.0) && (planet.oceanDepth.as(T.units.Dist.km) > 50))
+		return lifeLevel;
+
+	// Extreme tidal volcanism (constant flood basalts & mass extinctions) or lethal toxic gas partial pressures
+	const P_SO2 = P_surf * (comp['SO2'] || 0);
+	const P_CO2 = P_surf * (comp['CO2'] || 0);
+	if ((F_tidal > 4.0) || (P_SO2 > 0.005) || (P_CO2 > 0.15))
+		return lifeLevel;
+
+	const isStarLocked = planet.isTidallyLocked && !planet.genData.isMoon && !(planet.parentBody instanceof T.BinaryPlanet);
+
+	// Tidally locked planets with thin atmospheres suffer from atmospheric collapse / extreme day-night dichotomy
+	if (isStarLocked && (P_surf < 0.6))
+		return lifeLevel;
+
+	expTime /= 1.2; // Base Cambrian explosion expected time is 1500 Myr
+
+	// Radiation environment penalty (magnetosphere + atmospheric shielding + host star flare activity)
+	expTime *= getRadiationPenaltyFactor(planet, P_surf);
+
+	// Nutrient starvation on nearly landless ocean worlds (lack of continental weathering & shallow shelves)
+	if (planet.oceanCover > 0.98)
+		expTime *= 3.0;
+
+	// Climatic & seasonal stress from tidal locking or extreme axial tilt
+	const tiltDeg = getEffectiveAxialTiltDeg(planet);
+	if (isStarLocked)
+		expTime *= 2.0;
+	if (tiltDeg > 65)
+		expTime *= 2.0;
+
+	// Elevated volcanic stress slows down diversification via frequent extinctions
+	if (F_tidal > 0.5)
+		expTime *= 1 + 0.5 * F_tidal;
+
+	// Suboptimal thermal edges slow down complex macroscopic evolution
+	if ((T_surf < 275) || (T_surf > 315))
+		expTime *= 1.5;
 
 	const cambrianExplosion = Math.max(150, -expTime * Math.log(1 - prng()));
 	timestamp += cambrianExplosion; // Similar to Earth chronology: around 500 Myr ago
@@ -122,9 +171,46 @@ export function calculateLife(planet, lifeChance) {
 	lifeLevel++; // 4: Complex life
 	planet.lifeHistory.set('Complex life', timestamp);
 
-	expTime /= 3; // Civilization emergence time is quicker than before, 500 Myr
+	// ====== CIVILIZATION GATES & MODIFIERS ======
 
-	const civilizationOrigin = Math.max(50, -expTime * Math.log(1 - prng()));
+	// Technological civilization requires exposed land (for fire & metallurgy) and sufficient ocean (for hydrological stability)
+	if ((planet.oceanCover < 0.25) || (planet.oceanCover > 0.92))
+		return lifeLevel;
+
+	// Surface gravity limits for large terrestrial fauna, relief, and spacefaring capability
+	const g_Earth = planet.g.as(T.units.Acc.g);
+	if ((g_Earth < 0.35) || (g_Earth > 2.2))
+		return lifeLevel;
+
+	// Breathable & combustion-compatible atmosphere corridor
+	const f_O2 = comp['O2'] || 0;
+	const P_O2 = P_surf * f_O2;
+	if ((P_surf < 0.5) || (P_surf > 5.0))
+		return lifeLevel;
+	if ((P_O2 < 0.09) || (P_O2 > 1.0) || (f_O2 < 0.14) || (f_O2 > 0.35))
+		return lifeLevel;
+	if (P_CO2 > 0.05) // Hypercapnia threshold for complex neural tissue
+		return lifeLevel;
+
+	// Stricter climatic & geological stability for civilization emergence
+	if ((T_surf < 269) || (T_surf > 318))
+		return lifeLevel;
+	if (F_tidal > 1.0)
+		return lifeLevel;
+	if (tiltDeg > 55)
+		return lifeLevel;
+
+	// Base expected sapience & civilization emergence time (Myr), modulated by environmental drivers
+	let civExpTime = 1200 * getCivilizationEnvironmentFactor(planet, {
+		isStarLocked,
+		tiltDeg,
+		g_Earth,
+		P_O2,
+		T_surf,
+		F_tidal,
+	});
+
+	const civilizationOrigin = Math.max(100, -civExpTime * Math.log(1 - prng()));
 	timestamp += civilizationOrigin;
 
 	if (timestamp > planetAge)
@@ -137,9 +223,201 @@ export function calculateLife(planet, lifeChance) {
 }
 
 /**
+ * Calculates radiation penalty multiplier (>= 1) for complex life emergence based on
+ * planetary/parent magnetosphere, atmospheric column density, and host star flare activity.
+ * 
+ * @param {T.Planet} planet 
+ * @param {number} P_surf - Surface pressure in atm
+ * @returns {number}
+ */
+function getRadiationPenaltyFactor(planet, P_surf) {
+	const R_p = planet.radius.as(T.units.Dist.m);
+	const ownMagRatio = planet.magnetosphereRadius
+		? planet.magnetosphereRadius.as(T.units.Dist.m) / R_p
+		: 1.0;
+
+	let parentMagRatio = 0;
+	if ((planet.parentBody instanceof T.Planet) || (planet.parentBody instanceof T.BinaryPlanet)) {
+		const sma_m = planet.sma.as(T.units.Dist.m);
+		if (planet.parentBody instanceof T.BinaryPlanet) {
+			if (planet === planet.parentBody.secondary && planet.parentBody.primary.magnetosphereRadius) {
+				parentMagRatio = Math.max(0, (planet.parentBody.primary.magnetosphereRadius.as(T.units.Dist.m) - sma_m) / R_p);
+			}
+			else if (planet !== planet.parentBody.primary) {
+				const r1 = planet.parentBody.primary.magnetosphereRadius
+					? planet.parentBody.primary.magnetosphereRadius.as(T.units.Dist.m) - sma_m
+					: 0;
+				const r2 = planet.parentBody.secondary.magnetosphereRadius
+					? planet.parentBody.secondary.magnetosphereRadius.as(T.units.Dist.m) - sma_m
+					: 0;
+				parentMagRatio = Math.max(0, Math.max(r1, r2) / R_p);
+			}
+		}
+		else if (planet.parentBody.magnetosphereRadius) {
+			parentMagRatio = Math.max(0, (planet.parentBody.magnetosphereRadius.as(T.units.Dist.m) - sma_m) / R_p);
+		}
+	}
+
+	const magRatio = Math.max(ownMagRatio, parentMagRatio);
+
+	// Magnetosphere shielding deficit: 0 when magRatio >= 2.0, 1 when magRatio <= 1.0
+	const magDeficit = Math.max(0, Math.min(1, (2.0 - magRatio) / 1.0));
+	// Thick atmospheres partially compensate for weak magnetic shielding at the surface
+	const atmShielding = Math.min(1, P_surf / 2.5);
+
+	let penalty = 1.0;
+
+	if (magDeficit > 0) {
+		// Up to 5x slower on unmagnetized thin-atmosphere worlds, ~2.2x slower with thick atmosphere
+		penalty *= 1 + magDeficit * (4.0 - 2.8 * atmShielding);
+	}
+
+	// Host star XUV / flare activity (cool M-dwarfs < 3900 K and K-dwarfs < 4600 K)
+	const parentStar = planet.genData.parentStar;
+	const starTemp = parentStar && parentStar.temperature
+		? parentStar.temperature.as(T.units.Temp.K)
+		: 5778;
+
+	if (starTemp < 3900) {
+		// Flare M-dwarfs severely punish worlds with weak magnetospheres
+		const flareVulnerability = 1.5 + 2.5 * magDeficit * (1 - 0.5 * atmShielding);
+		penalty *= flareVulnerability;
+	}
+	else if (starTemp < 4600 && magDeficit > 0.3) {
+		penalty *= 1.0 + 0.8 * magDeficit;
+	}
+
+	return penalty;
+}
+
+/**
+ * Returns effective axial tilt deviation from orbital normal in degrees [0..90].
+ * @param {T.Planet} planet 
+ * @returns {number}
+ */
+function getEffectiveAxialTiltDeg(planet) {
+	const tiltRad = typeof planet.axialTilt === 'number' ? planet.axialTilt : 0;
+	const rawDeg = Math.abs(tiltRad) * (180 / Math.PI);
+	return Math.min(rawDeg, Math.abs(180 - rawDeg));
+}
+
+/**
+ * Calculates combined environmental multiplier for civilization emergence time.
+ * 
+ * @param {T.Planet} planet 
+ * @param {{ isStarLocked: boolean, tiltDeg: number, g_Earth: number, P_O2: number, F_tidal: number }} env 
+ * @returns {number}
+ */
+function getCivilizationEnvironmentFactor(planet, env) {
+	let factor = 1.0;
+
+	// 1. Companion / Moon stimulus (tidal zones, night illumination, timekeeping, astronomical orientation, axial stabilization)
+	const isBinaryPlanet = (planet.parentBody instanceof T.BinaryPlanet) &&
+		((planet === planet.parentBody.primary) || (planet === planet.parentBody.secondary));
+	const isMoon = Boolean(planet.genData.isMoon) && !isBinaryPlanet;
+
+	if (isBinaryPlanet) {
+		// Binary companion planet in the sky: strong tidal rhythms and prominent astronomical reference
+		factor *= 0.65;
+	}
+	else if (isMoon) {
+		// Orbiting a larger host planet: strong sky orientation, eclipses, and tidal cycles
+		factor *= 0.75;
+	}
+	else if (planet.bodies && planet.bodies.length > 0) {
+		// Check relative mass of the most significant moon
+		const planetMass = planet.mass.as(T.units.Mass.kg);
+		let maxMoonMassRatio = 0;
+		for (const moon of planet.bodies) {
+			const ratio = moon.mass.as(T.units.Mass.kg) / planetMass;
+			if (ratio > maxMoonMassRatio)
+				maxMoonMassRatio = ratio;
+		}
+
+		if (maxMoonMassRatio >= 1e-3) {
+			// Large Moon (Earth-Moon ratio is ~0.0123): strong coastal tides, bright night sky, calendar stimulus
+			factor *= 0.75;
+		}
+		else {
+			// Minor moons (Mars-like or small regular moons): modest sky orientation stimulus
+			factor *= 0.90;
+		}
+	}
+	else {
+		// Moonless planet: lack of lunar tides and nocturnal sky reference slows down sapience & navigation
+		factor *= 1.35;
+	}
+
+	// 2. Tidal locking & day length (diurnal rhythms and habitat diversity)
+	if (env.isStarLocked) {
+		// Static sun in the sky, narrow terminator belt, no diurnal cycle (compounds with moonlessness)
+		factor *= 2.5;
+	}
+	else if (planet.rotationPeriod) {
+		const rotDays = Math.abs(planet.rotationPeriod.as(T.units.Time.d));
+		if (rotDays > 10) {
+			// Very long days cause harsh diurnal thermal swings
+			factor *= Math.min(1.8, 1.0 + 0.04 * (rotDays - 10));
+		}
+	}
+
+	// 3. Seasonality (axial tilt as an evolutionary pressure for foresight, storage, and social cooperation)
+	if (env.tiltDeg < 5) {
+		// Near-zero seasonality: monotonous climate, weaker selection pressure for long-term planning
+		factor *= 1.4;
+	}
+	else if (env.tiltDeg <= 35) {
+		// Moderate Earth-like seasonality: optimal stimulus for cognitive adaptability
+		factor *= 0.85;
+	}
+	else {
+		// Harsh seasonality (35°..55°): severe annual climate stress
+		factor *= 1.5;
+	}
+
+	// 4. Land/Ocean balance (optimal coastline complexity & continental diversity around 60-75% ocean cover)
+	const cover = planet.oceanCover;
+	if ((cover >= 0.55) && (cover <= 0.78)) {
+		factor *= 0.90;
+	}
+	else {
+		// Penalty ramps up toward supercontinental deserts (0.25) or scattered island worlds (0.92)
+		const distFromOpt = cover < 0.55
+			? (0.55 - cover) / (0.55 - 0.25)
+			: (cover - 0.78) / (0.92 - 0.78);
+		factor *= 1.0 + 0.8 * Math.pow(Math.max(0, Math.min(1, distFromOpt)), 1.5);
+	}
+
+	// 5. Crustal metal availability (iron fraction proxy for accessible ore deposits)
+	const ironFraction = planet.core?.composition?.iron ?? 0.2;
+	if (ironFraction < 0.10) {
+		factor *= 1.5;
+	}
+	else if (ironFraction >= 0.25) {
+		factor *= 0.90;
+	}
+
+	// 6. Surface gravity, oxygen metabolism, thermal comfort, and volcanic stability
+	if (env.g_Earth > 1.2) {
+		factor *= Math.pow(env.g_Earth, 1.2);
+	}
+	if ((env.P_O2 < 0.16) || (env.P_O2 > 0.50)) {
+		factor *= 1.35;
+	}
+	if ((env.T_surf < 275) || (env.T_surf > 310)) {
+		factor *= 1.25;
+	}
+	if (env.F_tidal > 0.2) {
+		factor *= 1.0 + 1.5 * env.F_tidal;
+	}
+
+	return factor;
+}
+
+/**
  * Attempts to convert the planet's atmosphere composition into Earth-like.
  * @param {T.Planet} planet 
- * @returns Event trigger status
+ * @returns {boolean} Event trigger status
  */
 function greatOxidationEvent(planet) {
 	const T_surf = planet.temperature.as(T.units.Temp.K);
@@ -152,15 +430,19 @@ function greatOxidationEvent(planet) {
 	if (!(isHabitableThermal && isHabitablePressure && (h2 < 0.05)))
 		return false;
 
-	// Photosynthesis simulation: conversion of CO2 & CH4 into O2
+	// Photosynthesis simulation: conversion of CO2 & CH4 into O2, and photochemical/aqueous scrubbing of CO & SO2
 
 	const currentComp = { ...planet.atmosphere.composition };
 	const massFactor = Math.sqrt(planet.atmosphere.mass.as(T.units.Mass.M_Earth));
+	const F_tidal = planet.F_tidal ? planet.F_tidal.total : 0;
+	const volcanicRetention = 1 + Math.min(10, F_tidal);
 
 	currentComp['N2'] = (currentComp['N2'] || 0) * 0.25 + prng.range(0.73, 0.80) * 0.75;
 	currentComp['O2'] = (currentComp['O2'] || 0) * 0.25 + prng.range(0.18, 0.24) * 0.75;
-	if (currentComp['CO2']) currentComp['CO2'] *= prng.range(0.002, 0.010) * massFactor; // CO2 drawdown
+	if (currentComp['CO2']) currentComp['CO2'] *= prng.range(0.002, 0.010) * massFactor * volcanicRetention; // CO2 drawdown
 	if (currentComp['CH4']) currentComp['CH4'] *= prng.range(0.001, 0.005) * massFactor; // Methane oxidation
+	if (currentComp['CO'])  currentComp['CO']  *= prng.range(0.001, 0.005) * massFactor; // Carbon monoxide oxidation
+	if (currentComp['SO2']) currentComp['SO2'] *= prng.range(0.001, 0.005) * massFactor * volcanicRetention; // Sulfur dioxide scrubbing
 
 	planet.atmosphere.composition = atmosphere.normalizeComposition(currentComp);
 

@@ -231,15 +231,6 @@ export function planetGeneration_Stage3(settings, planet) {
 		planet.atmosphere.mu
 	);
 
-	// Ocean cover "fix" that makes sure to submerge the entire land if the ocean is deeper than the tallest mountain 
-	if (planet.type === T.planetTypes.Terrestrial) {
-		if (planet.oceanDepth.as(T.units.Dist.m) > planet.mountainHeight.as(T.units.Dist.m)) {
-			planet.oceanCover = 1.0;
-			planet.oceanCoverVisual = 1.0;
-		}
-	}
-
-
 	planet.esi = calculateESI(planet);
 	planet.classification = getPlanetClassification(planet);
 }

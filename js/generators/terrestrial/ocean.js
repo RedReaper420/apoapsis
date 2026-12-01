@@ -284,6 +284,12 @@ export function setOcean(planet) {
 		}
 	}
 
+	if (planet.mountainHeight && (planet.oceanDepth.as(T.units.Dist.m) > planet.mountainHeight.as(T.units.Dist.m))) {
+		// Submerge the entire land if the ocean is deeper than the tallest mountain
+		planet.oceanCover = 1.0;
+		planet.oceanCoverVisual = 1.0;
+	}
+
 	planet.landscape = prng.range(0.01, 0.05); // Determines islands/continents scale (bigger value -> smaller islands)
 }
 
