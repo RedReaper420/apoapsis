@@ -67,7 +67,33 @@ const COMPOSITE_FRAGMENT_SHADER = `
 
 		bloom *= uStrength * 0.5;
 
-		vec3 outRgb = base.rgb + bloom;
+		// Soft-compress bloom peak while preserving its RGB ratio (prevents bloom itself from clipping to white)
+		float bloomPeak = max(bloom.r, max(bloom.g, bloom.b));
+		if (bloomPeak > 1e-4) {
+			float compressedBloomPeak = bloomPeak / (1.0 + bloomPeak * 0.75);
+			bloom *= compressedBloomPeak / bloomPeak;
+		}
+
+		// Attenuate bloom over already bright surface areas and strip achromatic white veil
+		float baseLum = dot(base.rgb, vec3(0.2126, 0.7152, 0.0722));
+		float basePeak = max(base.r, max(base.g, base.b));
+		float baseBrightness = max(baseLum, basePeak * 0.85) * base.a;
+
+		float highlightMask = 1.0 - smoothstep(0.25, 0.75, baseBrightness);
+		float whiteSuppression = 1.0 - smoothstep(0.10, 0.45, baseBrightness);
+
+		float bloomWhite = min(bloom.r, min(bloom.g, bloom.b));
+		vec3 bloomChroma = bloom - vec3(bloomWhite);
+		vec3 effectiveBloom = (bloomChroma + vec3(bloomWhite * whiteSuppression)) * highlightMask;
+
+		vec3 outRgb = base.rgb + effectiveBloom;
+
+		// Chroma-preserving shoulder so combined channels never clip independently into flat white
+		float outPeak = max(outRgb.r, max(outRgb.g, outRgb.b));
+		if (outPeak > 1.0) {
+			outRgb /= outPeak;
+		}
+
 		float bloomAlpha = clamp(max(bloom.r, max(bloom.g, bloom.b)) * 0.85, 0.0, 1.0);
 		float outAlpha = clamp(base.a + bloomAlpha * (1.0 - base.a), 0.0, 1.0);
 		gl_FragColor = vec4(outRgb, outAlpha);
@@ -82,9 +108,9 @@ export default class BloomPipeline {
 		this.width = 1;
 		this.height = 1;
 
-		this.threshold = 0.45;
-		this.softKnee = 0.5;
-		this.strength = 1.2;
+		this.threshold = 0.37;
+		this.softKnee = 0.50;
+		this.strength = 1.65;
 
 		const isWebGL2 = Boolean(webgl.capabilities?.isWebGL2);
 		const maxSamples = webgl.capabilities?.maxSamples ?? 0;
