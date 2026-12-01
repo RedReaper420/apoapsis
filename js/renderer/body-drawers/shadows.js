@@ -1,6 +1,7 @@
 
 import * as THREE from "../../dependencies/three.module.min.js";
 import * as T from "../../data/types.js";
+import * as utils from "../../utils/utils.js";
 
 export const MAX_STARS = 4;
 export const MAX_SPHERE_SHADOWS = 12;
@@ -106,12 +107,12 @@ export const SHADOW_GLSL_FUNCTIONS = `
 
 	float evalRingProfileShadow(float t) {
 		if (t <= 0.0 || t >= 1.0) return 0.0;
-		if (t < 0.05) return mix(0.0, 0.6, t / 0.05);
-		if (t < 0.40) return mix(0.6, 0.8, (t - 0.05) / 0.35);
-		if (t < 0.50) return mix(0.8, 0.1, (t - 0.40) / 0.10);
-		if (t < 0.60) return mix(0.1, 0.7, (t - 0.50) / 0.10);
-		if (t < 0.95) return mix(0.7, 0.4, (t - 0.60) / 0.35);
-		return mix(0.4, 0.0, (t - 0.95) / 0.05);
+		if (t < 0.05) return mix(0.0, 0.75, t / 0.05);
+		if (t < 0.40) return mix(0.75, 0.96, (t - 0.05) / 0.35);
+		if (t < 0.50) return mix(0.96, 0.15, (t - 0.40) / 0.10);
+		if (t < 0.60) return mix(0.15, 0.88, (t - 0.50) / 0.10);
+		if (t < 0.95) return mix(0.88, 0.55, (t - 0.60) / 0.35);
+		return mix(0.55, 0.0, (t - 0.95) / 0.05);
 	}
 
 	float evalRingOcclusion(
@@ -397,18 +398,29 @@ export function computeShadowData(receiver, starLights, rend) {
 			}
 
 			if (sameFamily && occHasRings) {
+				let innerM = Infinity;
+				let outerM = 0;
+				let totalMassMMoon = 0;
+
 				for (const ring of occ.rings) {
-					const innerM = ring.innerRadius.as(T.units.Dist.m);
-					const outerM = ring.outerRadius.as(T.units.Dist.m);
+					const rIn = ring.innerRadius.as(T.units.Dist.m);
+					const rOut = ring.outerRadius.as(T.units.Dist.m);
+					const mass = Math.max(0, ring.originMass?.as(T.units.Mass.M_Moon) ?? 0.1);
+					if (rIn < innerM) innerM = rIn;
+					if (rOut > outerM) outerM = rOut;
+					totalMassMMoon += mass;
+				}
+				outerM = Math.max(innerM * 1.01, outerM);
 
-					if (oPar_m + outerM <= -recvBoundMeters) continue;
-
+				if (oPar_m + outerM > -recvBoundMeters) {
 					const dFromRing = Math.max(0, oPar_m + recvBoundMeters);
 					const denom = Math.max(1.0, dL_m - oPar_m);
 					const rPenRing_m = outerM + dFromRing * ((outerM + effStarR_m) / denom);
 
 					if (oPerpDist_m <= rPenRing_m + recvBoundMeters) {
-						const strength = Math.min(0.95, Math.max(0.65, 0.72 + 0.23 * (ring.albedo ?? 0.5)));
+						const normLogMass = utils.clamp((Math.log10(Math.max(1e-4, totalMassMMoon)) + 2.0) / 2.5, 0.0, 1.0);
+						const opacityScale = 0.55 + 0.45 * normLogMass;
+						const strength = utils.clamp(opacityScale, 0.50, 0.96);
 						const rotAxis = occ.rotationAxis;
 						ringCandidates.push({
 							score: isSelf ? 10.0 : (sLight.intensity + 0.1),
