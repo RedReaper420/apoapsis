@@ -736,7 +736,7 @@ class Renderer {
 	}
 
 	drawGrid() {
-		if (this.idle === this.idleMax) {
+		if (!this.setting_showGrid || this.idle === this.idleMax) {
 			this.gridGroup.visible = false;
 			return;
 		}
@@ -745,10 +745,8 @@ class Renderer {
 		const cam_x = (-this.cameraPosition.x / this.metersPerPixel) % cellSize;
 		const cam_y = (-this.cameraPosition.y / this.metersPerPixel) % cellSize;
 
-		if (this.setting_showGrid) {
-			this.gridGroup.visible = true;
-			this.gridGroup.position.set(cam_x, cam_y, 0);
-		}
+		this.gridGroup.visible = true;
+		this.gridGroup.position.set(cam_x, cam_y, 0);
 	}
 
 	updateCellScaleHint() {
