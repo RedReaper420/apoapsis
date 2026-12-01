@@ -492,7 +492,8 @@ class DissipationManager {
 		const eps = 0.10;
 		const R_p = this.planetRadius_m;
 		const M_p = this.planetMass_kg;
-		const M_thermal = (eps * this.evo.solarManager.L_XUV * (R_p ** 3)) / (4 * consts.PHY_G * M_p * (this.distance_m ** 2));
+		//const M_thermal = (eps * this.evo.solarManager.L_XUV * (R_p ** 3)) / (4 * consts.PHY_G * M_p * (this.distance_m ** 2));
+		const M_thermal = 0; // Temporarily disabled. Await for refactored atmosphere escape calculations in the next updates
 
 		// Solar wind stripping
 		const eta = 0.005;
