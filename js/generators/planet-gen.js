@@ -582,8 +582,8 @@ function setInitialRotation(planet) {
 
 	let rotationSpeedModifier = 1.0;
 
-	// Initial small axial tilt from the protoplanetary disc (~0..12 deg)
-	let axialTilt = Math.abs(utils.gaussianRandom(0, 4)) * (Math.PI / 180);
+	// Initial small axial tilt from the protoplanetary disc (~0..9 deg)
+	let axialTilt = Math.abs(utils.gaussianRandom(0, 3)) * (Math.PI / 180);
 
 	// Lighweight bodies boost
 	const i = planet.genData.impacts + (planet.genData.isMoon && (planet.genData.moonType !== T.moonTypes.Binary));
