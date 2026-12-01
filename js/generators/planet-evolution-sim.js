@@ -308,6 +308,7 @@ class SolarManager {
 }
 
 import {getMaterialRadius} from './planet-gen.js';
+import * as atmosphere from './terrestrial/atmosphere.js';
 
 class MagnetManager {
 	/**
@@ -495,14 +496,45 @@ class DissipationManager {
 		if (this.planet.type !== T.planetTypes.Terrestrial)
 			return;
 
-		if (this.atmosphereMass_init_kg === 0)
+		if (this.atmosphereMass_init_kg === 0 || this.atmosphereMass_kg <= 0)
 			return;
 
-		// Energy-limited (hydrostatic) escape: dM/dt = eps * L_XUV * R_p^3 / (4 * G * M_p * a^2)
-		const eps = 0.10;
+		let totalMass_kg = 0;
+		for (const gas in this.atmosphere)
+			totalMass_kg += this.atmosphere[gas];
+
+		if (totalMass_kg <= 0) {
+			this.atmosphereMass_kg = 0;
+			return;
+		}
+
 		const R_p = this.planetRadius_m;
 		const M_p = this.planetMass_kg;
-		const M_thermal = (eps * this.evo.solarManager.L_XUV * (R_p ** 3)) / (4 * consts.PHY_G * M_p * (this.distance_m ** 2));
+		const F_XUV = this.evo.solarManager.L_XUV / (4 * Math.PI * (this.distance_m ** 2));
+
+		// Fraction of strong infrared radiative coolants in the thermosphere (CO2 15 um, SO2, H2O, CO/NO)
+		const coolantMass_kg =
+			(this.atmosphere.CO2 || 0) +
+			(this.atmosphere.SO2 || 0) +
+			0.5 * (this.atmosphere.H2O || 0) +
+			0.25 * (this.atmosphere.CO || 0);
+		const f_cool = coolantMass_kg / totalMass_kg;
+
+		// Effective XUV heating efficiency and exobase temperatures (Earth today: F_XUV ~ 0.00464 W/m^2 -> T_exo ~ 1000 K).
+		// Under extreme XUV flux CO2 photodissociates, weakening IR line cooling.
+		const T_eff = this.planet.temperature_eff.as(T.units.Temp.K);
+		const xuvRatio = F_XUV / 0.00464;
+		const coolEff = f_cool / (1 + xuvRatio / 2500);
+		const eps_heavy = 0.005 + 0.095 * Math.exp(-8 * coolEff);
+		const eps_light = 0.10;
+
+		const xuvHeating = 800 * Math.pow(xuvRatio, 0.38);
+		const T_exo_heavy = utils.clamp(T_eff + xuvHeating / (1 + 8 * coolEff), T_eff, 15000);
+		// Light gases (H/He) diffuse above the homopause where heavy IR coolants are depleted
+		const T_exo_light = utils.clamp(T_eff + xuvHeating / (1 + 1.5 * coolEff), T_eff, 15000);
+
+		// Energy-limited (hydrodynamic) escape base rate (per unit efficiency): dM/dt = eps * L_XUV * R_p^3 / (4 * G * M_p * a^2)
+		const M_thermal_unit = (this.evo.solarManager.L_XUV * (R_p ** 3)) / (4 * consts.PHY_G * M_p * (this.distance_m ** 2));
 
 		// Solar wind stripping
 		const eta = 0.005;
@@ -539,10 +571,39 @@ class DissipationManager {
 		);
 		const f_mag = utils.clamp(Math.exp(-(magnetopauseRatio - 1.2)), 0.01, 1);
 
-		// Applying hydrostatic escape and solar wind stripping
+		// Applying species-selective thermal (hydrodynamic / Jeans) escape and solar wind stripping
 		const years_to_seconds = 365.25 * 24 * 60 * 60;
-		const M_loss = (M_thermal + f_mag * M_wind) * d_t * years_to_seconds;
-		this.atmosphereMass_kg -= M_loss;
+		const dt_s = d_t * years_to_seconds;
+		const lambda_crit = 2.8; // Critical Jeans parameter for hydrodynamic blow-off transition
+
+		let newTotalMass_kg = 0;
+		for (const gas in this.atmosphere) {
+			const gasMass_kg = this.atmosphere[gas];
+			if (gasMass_kg <= 0)
+				continue;
+
+			const fraction = gasMass_kg / totalMass_kg;
+			const isLightGas = (gas === 'H2') || (gas === 'He');
+			// H2 photodissociates into atomic H in the XUV-heated exosphere
+			const gasMu = gas === 'H2' ? 1.008 : (consts.PHY_MOLAR_MASSES[gas] || 28);
+			const mu_kg = gasMu / 1000;
+			const T_exo = isLightGas ? T_exo_light : T_exo_heavy;
+			const eps_gas = isLightGas ? eps_light : eps_heavy;
+
+			// Jeans escape parameter at the exobase: lambda = (G * M_p * mu) / (R_p * R_gas * T_exo)
+			const lambda = (consts.PHY_G * M_p * mu_kg) / (R_p * consts.PHY_R_GAS * T_exo);
+
+			// Below lambda_crit the gas escapes hydrodynamically (energy-limited); above it, escape is exponentially suppressed (Jeans regime)
+			const f_jeans = lambda <= lambda_crit
+				? 1.0
+				: ((1 + lambda) / (1 + lambda_crit)) * Math.exp(-(lambda - lambda_crit));
+
+			const M_loss_gas = (eps_gas * M_thermal_unit * f_jeans + f_mag * M_wind) * fraction * dt_s;
+			this.atmosphere[gas] = Math.max(0, gasMass_kg - M_loss_gas);
+			newTotalMass_kg += this.atmosphere[gas];
+		}
+
+		this.atmosphereMass_kg = newTotalMass_kg;
 	}
 
 	applyStripping() {
@@ -566,6 +627,14 @@ class DissipationManager {
 
 			return;
 		}
+
+		// Reconstruct composition fractions from the remaining partial masses of each gas
+		const updatedComposition = {};
+		for (const gas in this.atmosphere) {
+			if (this.atmosphere[gas] > 0)
+				updatedComposition[gas] = this.atmosphere[gas] / this.atmosphereMass_kg;
+		}
+		this.planet.atmosphere.composition = atmosphere.normalizeComposition(updatedComposition);
 
 		const atmosphereMass = new T.Value(this.atmosphereMass_kg, T.units.Mass.kg);
 		const P_surf = (atmosphereMass.as(T.units.Mass.M_Earth_atm) * this.planetMass_ME) / (this.planetRadius_RE**4);
