@@ -210,7 +210,8 @@ export function generateSphericalPlanetMap(
 	scale = 1.8,
 	width = 256,
 	height = 128,
-	seed = undefined
+	seed = undefined,
+	vegetationColor = null
 ) {
 	const texRng = seed !== undefined ? aleaPRNG(prng.getBaseSeed(), seed, 'surface-map') : Math.random;
 	FastNoise.reseed(texRng);
@@ -233,10 +234,13 @@ export function generateSphericalPlanetMap(
 
 	const rgbOcean = hasOcean ? hexToRgb(oceanColor) : hexToRgb(landColor);
 	const rgbLand = hexToRgb(landColor);
+	const hasVegetation = Boolean(vegetationColor) && !isDryBasin && !isFrozen && !isLava;
+	const rgbVeg = hasVegetation ? hexToRgb(vegetationColor) : null;
 
 	const totalPixels = width * height;
 	const heights = new Float32Array(totalPixels);
 	const detailNoise = new Float32Array(totalPixels);
+	const biomeNoise = hasVegetation ? new Float32Array(totalPixels) : null;
 	let index = 0;
 
 	for (let y = 0; y < height; y++) {
@@ -262,6 +266,12 @@ export function generateSphericalPlanetMap(
 			const ridge = 1.0 - Math.abs(n4);
 			heights[index] = n1 + n2 * 0.5 + n3 * 0.25 + n4 * 0.125 + n5 * 0.0625;
 			detailNoise[index] = ridge * 0.65 + (n5 * 0.5 + 0.5) * 0.35;
+			if (biomeNoise) {
+				// Combine mid-frequency moisture variation with latitude envelope
+				const moisture = (n2 * 0.55 + n3 * 0.30 + n4 * 0.15) * 0.5 + 0.5;
+				const latFactor = Math.pow(Math.max(0.0, cosPhi), 0.45);
+				biomeNoise[index] = utils.clamp(moisture * 0.65 + latFactor * 0.35, 0.0, 1.0);
+			}
 			index++;
 		}
 	}
@@ -344,9 +354,37 @@ export function generateSphericalPlanetMap(
 
 			const ridgeAccent = (detail - 0.5) * 0.12;
 			const shade = 0.82 + 0.34 * elevFactor + ridgeAccent;
-			r = rgbLand[0] * shade;
-			g = rgbLand[1] * shade;
-			b = rgbLand[2] * shade;
+			let baseR = rgbLand[0] * shade;
+			let baseG = rgbLand[1] * shade;
+			let baseB = rgbLand[2] * shade;
+
+			if (hasVegetation && rgbVeg) {
+				// Coastal ramp (beach -> lowland flora) and alpine treeline fade-out at high elevations
+				const coastRamp = utils.clamp((elevFactor - 0.015) / 0.07, 0.0, 1.0);
+				const alpineFade = 1.0 - utils.clamp((elevFactor - 0.48) / 0.36, 0.0, 1.0);
+				const biomeVal = biomeNoise[i];
+				const moistureMask = utils.clamp((biomeVal - 0.20) / 0.52, 0.0, 1.0);
+
+				const vegCover = utils.clamp(
+					coastRamp * alpineFade * (0.28 + 0.72 * moistureMask),
+					0.0,
+					0.94
+				);
+
+				// Canopy shading: lush low-elevation valleys are deeper/richer, drier uplands slightly lighter
+				const canopyShade = 0.84 + 0.26 * (1.0 - elevFactor * 0.5) * (0.7 + 0.3 * biomeVal) + (detail - 0.5) * 0.14;
+				const vegR = rgbVeg[0] * canopyShade;
+				const vegG = rgbVeg[1] * canopyShade;
+				const vegB = rgbVeg[2] * canopyShade;
+
+				baseR = baseR * (1.0 - vegCover) + vegR * vegCover;
+				baseG = baseG * (1.0 - vegCover) + vegG * vegCover;
+				baseB = baseB * (1.0 - vegCover) + vegB * vegCover;
+			}
+
+			r = baseR;
+			g = baseG;
+			b = baseB;
 			bumpHeight = 0.30 + 0.70 * Math.pow(elevFactor, 0.9) + (detail - 0.5) * 0.15;
 		}
 

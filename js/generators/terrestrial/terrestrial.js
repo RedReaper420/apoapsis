@@ -181,6 +181,104 @@ export function getColor(planet) {
 	return `#${toHex(red)}${toHex(green)}${toHex(blue)}`;
 }
 
+// Astrobiological vegetation palette stops by effective stellar temperature (K)
+const VEGETATION_SPECTRUM_STOPS = Object.freeze([
+	Object.freeze({ temp: 2300,  r: 30,  g: 18,  b: 36  }), // Late M: near-black deep plum
+	Object.freeze({ temp: 3000,  r: 58,  g: 25,  b: 58  }), // Mid M: dark purple-burgundy
+	Object.freeze({ temp: 3700,  r: 122, g: 41,  b: 50  }), // M/K boundary: crimson-burgundy
+	Object.freeze({ temp: 4400,  r: 168, g: 88,  b: 36  }), // Mid K: autumn amber / burnt orange
+	Object.freeze({ temp: 5200,  r: 125, g: 128, b: 38  }), // K/G boundary: olive-chartreuse
+	Object.freeze({ temp: 5772,  r: 54,  g: 128, b: 46  }), // Solar G2: Earth chlorophyll green
+	Object.freeze({ temp: 6000,  r: 45,  g: 124, b: 72  }), // G/F boundary: emerald green
+	Object.freeze({ temp: 6700,  r: 38,  g: 122, b: 108 }), // Mid F: teal-cyan
+	Object.freeze({ temp: 7300,  r: 44,  g: 125, b: 140 }), // F/A boundary: blue-teal
+	Object.freeze({ temp: 10000, r: 68,  g: 138, b: 172 }), // A/B boundary: glaucous azure
+	Object.freeze({ temp: 20000, r: 107, g: 158, b: 194 }), // B/O stars: pale silvery blue
+]);
+
+/**
+ * Computes luminosity-weighted effective temperature (K) for a Star or BinaryStar.
+ * @param {T.Star|T.BinaryStar|null|undefined} starBody
+ * @returns {number}
+ */
+function getStarEffectiveTempK(starBody) {
+	if (!starBody) return 5772;
+
+	if (starBody.$type === 'BinaryStar' || (starBody.primary && starBody.secondary)) {
+		const lum1 = Math.max(0, Number(starBody.primary?.luminosity) || 0);
+		const lum2 = Math.max(0, Number(starBody.secondary?.luminosity) || 0);
+		const t1 = getStarEffectiveTempK(starBody.primary);
+		const t2 = getStarEffectiveTempK(starBody.secondary);
+		const totalLum = lum1 + lum2;
+		return totalLum > 0 ? (t1 * lum1 + t2 * lum2) / totalLum : Math.max(t1, t2);
+	}
+
+	if (starBody.temperature && typeof starBody.temperature.as === 'function') {
+		return starBody.temperature.as(T.units.Temp.K);
+	}
+	if (typeof starBody.temperature?.value === 'number') {
+		return starBody.temperature.value;
+	}
+	return 5772;
+}
+
+/**
+ * Gets surface vegetation color for a terrestrial planet with complex life (`life >= 4`)
+ * according to the host star's spectrum.
+ * @param {T.Planet} planet
+ * @returns {string|null} Hex color `#RRGGBB` or `null` if no visible vegetation
+ */
+export function getVegetationColor(planet) {
+	if (!planet || planet.type !== T.planetTypes.Terrestrial || (planet.life ?? 0) < 4) {
+		return null;
+	}
+
+	const parentStar = planet.genData?.parentStar;
+	let tempK = getStarEffectiveTempK(parentStar);
+
+	const secondStar = planet.genData?.secondStar;
+	const smaNorm1 = Number(planet.genData?.sma_norm);
+	const smaNorm2 = Number(planet.genData?.secondStarSmaNorm);
+	if (secondStar && Number.isFinite(smaNorm1) && smaNorm1 > 0 && Number.isFinite(smaNorm2) && smaNorm2 > 0) {
+		const flux1 = 1 / (smaNorm1 * smaNorm1);
+		const flux2 = 1 / (smaNorm2 * smaNorm2);
+		const temp2 = getStarEffectiveTempK(secondStar);
+		tempK = (tempK * flux1 + temp2 * flux2) / (flux1 + flux2);
+	}
+
+	const stops = VEGETATION_SPECTRUM_STOPS;
+	let r = stops[0].r;
+	let g = stops[0].g;
+	let b = stops[0].b;
+
+	if (tempK <= stops[0].temp) {
+		r = stops[0].r;
+		g = stops[0].g;
+		b = stops[0].b;
+	} else if (tempK >= stops[stops.length - 1].temp) {
+		const last = stops[stops.length - 1];
+		r = last.r;
+		g = last.g;
+		b = last.b;
+	} else {
+		for (let i = 0; i < stops.length - 1; i++) {
+			const s0 = stops[i];
+			const s1 = stops[i + 1];
+			if (tempK >= s0.temp && tempK <= s1.temp) {
+				const t = (tempK - s0.temp) / (s1.temp - s0.temp);
+				const smoothT = t * t * (3 - 2 * t);
+				r = Math.round(s0.r + (s1.r - s0.r) * smoothT);
+				g = Math.round(s0.g + (s1.g - s0.g) * smoothT);
+				b = Math.round(s0.b + (s1.b - s0.b) * smoothT);
+				break;
+			}
+		}
+	}
+
+	const toHex = (val) => Math.max(0, Math.min(255, val)).toString(16).padStart(2, '0');
+	return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
 /**
  * @see {@link atmosphere.generateAtmosphere}
  * @param {T.Planet} planet 

@@ -1,6 +1,7 @@
 
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { getVegetationColor } from "../../generators/terrestrial/terrestrial.js";
 
 import generateOrbitSection from "./orbit.js";
 
@@ -82,6 +83,21 @@ export default function generatePlanetProfile(body) {
 		};
 		const lifePrompt = getLifePrompt(body.life);
 		life.innerText = lifePrompt;
+		//#endregion
+
+		//#region | Vegetation color
+		const vegetationColorRow = planet.querySelector('#vegetationColorRow');
+		const vegColor = body.vegetationColor ?? getVegetationColor(body);
+		if (body.life >= 4 && vegColor) {
+			const vegetationColorBlock = planet.querySelector('#vegetationColorBlock');
+			vegetationColorBlock.style = `color: ${vegColor}; user-select: none;`;
+
+			const vegetationColorValue = planet.querySelector('#vegetationColorValue');
+			vegetationColorValue.innerText = vegColor;
+		}
+		else {
+			vegetationColorRow.remove();
+		}
 		//#endregion
 
 	//#endregion

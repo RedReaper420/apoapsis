@@ -244,6 +244,7 @@ export function planetGeneration_Stage3(settings, planet) {
 			planet.life = prng.scope('life', () =>
 				life.calculateLife(planet, settings.planet_life_chance)
 			);
+			planet.vegetationColor = terrestrial.getVegetationColor(planet);
 		}
 		
 		// Atmosphere molar mass and scale height correction after all atmosphere-related recalculations

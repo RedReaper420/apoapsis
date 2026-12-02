@@ -11,6 +11,7 @@ import { getKeplerianPosition } from "./kepler.js";
 import { setDrawFunctions } from "./body-drawers.js";
 import * as inspector from "../ui/inspector.js";
 import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.js";
+import { getVegetationColor } from "../generators/terrestrial/terrestrial.js";
 import CameraController from "./camera-controller.js";
 import BloomPipeline from "./bloom.js";
 
@@ -286,6 +287,7 @@ class Renderer {
 			let surfaceMap = null;
 			if (body instanceof T.Planet) {
 				const planetMapSeed = body.genData?.seed || body.name;
+				const vegColor = body.vegetationColor ?? getVegetationColor(body);
 				surfaceMap = (body.type === T.planetTypes.Terrestrial)
 					? generateSphericalPlanetMap(
 						body.oceanColor || '#00000000',
@@ -295,7 +297,8 @@ class Renderer {
 						1.8,
 						256,
 						128,
-						planetMapSeed
+						planetMapSeed,
+						vegColor
 					)
 					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
 			}
