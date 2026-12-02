@@ -16,6 +16,7 @@ import drawPlanet from "./body-drawers/planet.js";
 
 import drawRings from "./body-drawers/rings.js";
 import drawAtmosphere from "./body-drawers/atmosphere.js";
+import drawAurora from "./body-drawers/aurora.js";
 import drawLighting from "./body-drawers/lighting.js";
 
 const _zAxis = new THREE.Vector3(0, 0, 1);
@@ -74,6 +75,7 @@ export function setDrawFunctions(body, renderer) {
 
 	body.drawRings = drawRings;
 	body.drawAtmosphere = drawAtmosphere;
+	body.drawAurora = drawAurora;
 	body.drawLighting = drawLighting;
 
 	body.drawHint = drawHint;
@@ -130,6 +132,7 @@ function drawBody() {
 	this.drawPlanet(rend.simTimeSeconds);
 	this.drawLighting();
 	this.drawAtmosphere(rend.simTimeSeconds);
+	this.drawAurora(rend.simTimeSeconds);
 	this.drawRings();
 	this.drawHint();
 }

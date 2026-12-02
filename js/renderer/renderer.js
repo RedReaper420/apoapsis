@@ -91,6 +91,7 @@ class Renderer {
 		this.setting_enableBloom = consts.UI_SIM_ENABLE_BLOOM_VAL_DEF;
 		this.setting_showMagnetospheres = consts.UI_SIM_SHOW_MAGNETOSPHERES_VAL_DEF;
 		this.setting_showAtmospheres = consts.UI_SIM_SHOW_ATMOSPHERES_VAL_DEF;
+		this.setting_showAuroras = consts.UI_SIM_SHOW_AURORAS_VAL_DEF;
 		this.setting_showHabitableZone = consts.UI_SIM_SHOW_HABITABLE_ZONE_VAL_DEF;
 		this.setting_showStarsCorona = consts.UI_SIM_SHOW_STARS_CORONA_VAL_DEF;
 		this.setting_trueStarsRotation = consts.UI_SIM_TRUE_STARS_ROTATION_VAL_DEF;

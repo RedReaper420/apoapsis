@@ -216,6 +216,7 @@ const simToggleDefaults = {
 	setting_enableBloom: consts.UI_SIM_ENABLE_BLOOM_VAL_DEF,
 	setting_showMagnetospheres: consts.UI_SIM_SHOW_MAGNETOSPHERES_VAL_DEF,
 	setting_showAtmospheres: consts.UI_SIM_SHOW_ATMOSPHERES_VAL_DEF,
+	setting_showAuroras: consts.UI_SIM_SHOW_AURORAS_VAL_DEF,
 	setting_showGrid: consts.UI_SIM_SHOW_GRID_VAL_DEF,
 	setting_showHabitableZone: consts.UI_SIM_SHOW_HABITABLE_ZONE_VAL_DEF,
 	setting_showStarsCorona: consts.UI_SIM_SHOW_STARS_CORONA_VAL_DEF,
@@ -350,6 +351,7 @@ function handleButtonClick(button) {
 		case 'setting_enableBloom':
 		case 'setting_showMagnetospheres':
 		case 'setting_showAtmospheres':
+		case 'setting_showAuroras':
 		case 'setting_showGrid':
 		case 'setting_showHabitableZone':
 		case 'setting_showStarsCorona':
