@@ -245,7 +245,10 @@ class SystemGenerator {
 					(body.parentBody.primary === body || body.parentBody.secondary === body);
 
 				if (!isBinaryComponent) {
-					prng.scope([bodySeed, 'orbit3d'], () => {
+					const orbitSeed = body.genData?.moonType === T.moonTypes.Impact
+						? [getBodySeed(body.parentBody), 'impact-disk-orbit3d']
+						: [bodySeed, 'orbit3d'];
+					prng.scope(orbitSeed, () => {
 						body.orbit.Omega = 2 * Math.PI * prng();
 
 						let incDeg = 0;

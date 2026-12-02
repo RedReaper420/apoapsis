@@ -454,17 +454,18 @@ function setPlanetRadius(planet) {
 	f_rock = (baseCoreMass * planet.core.composition.rock) / totalCoreMass;
 	f_ice = ((baseCoreMass * planet.core.composition.ice) + extraIceMass) / totalCoreMass;
 
-	// 3. Compute pure component radii at total core mass
-	const r_iron = getMaterialRadius(totalCoreMass, 'iron');
-	const r_rock = getMaterialRadius(totalCoreMass, 'rock');
-	const r_ice = getMaterialRadius(totalCoreMass, 'ice');
+	// Below the planetary radius model's reference mass, keep the bulk density of small impact moons constant.
+	const radiusModelMass = planet.genData.moonType === T.moonTypes.Impact ? Math.max(totalCoreMass, 1e-3) : totalCoreMass;
+	const r_iron = getMaterialRadius(radiusModelMass, 'iron');
+	const r_rock = getMaterialRadius(radiusModelMass, 'rock');
+	const r_ice = getMaterialRadius(radiusModelMass, 'ice');
 
 	// Volumetric averaging to find the structural core radius
-	const coreRadius = Math.cbrt(
+	const coreRadius = Math.cbrt(totalCoreMass / radiusModelMass * (
 		f_iron * Math.pow(r_iron, 3) +
 		f_rock * Math.pow(r_rock, 3) +
 		f_ice * Math.pow(r_ice, 3)
-	);
+	));
 
 	// 4. Compute Gas Envelope thickness if gas mass exists
 	let totalRadius = coreRadius; 
@@ -563,6 +564,11 @@ function calculateEscapeVelocity(planet) {
 export function setEccentricity(planet) {
 	if (planet.parentBody === null) {
 		planet.eccentricity = 0;
+		return;
+	}
+	if (planet.genData?.moonType === T.moonTypes.Impact) {
+		// Disk-born moons favor near-circular orbits. Sample eccentricity independently of placement.
+		planet.eccentricity = 0.08 * prng() ** 3;
 		return;
 	}
 	

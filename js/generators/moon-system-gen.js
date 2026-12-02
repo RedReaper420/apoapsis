@@ -10,7 +10,7 @@ import * as planetGen from "./planet-gen.js";
 /**
  * Attempts to generate a moon system for a planet. Possible outcomes:
  * - Planet gets a regular moons system.
- * - Planet gets an impact moon (1:50...1:150 mass ratio).
+ * - A single impact disk produces moons, a ring, or no surviving satellites.
  * - Planet gets a similar mass companion (1:1...1:25 mass ratio), the pair turns into a binary planet. Additionally, the binary may get regular moons.
  * - No moons generated (insufficient mass, no giant impacts).
  * 
@@ -18,7 +18,7 @@ import * as planetGen from "./planet-gen.js";
  * @param {T.Planet} planet - Current planet.
  * 
  * @see {@link generateBinary}
- * @see {@link generateImpactMoon}
+ * @see {@link generateImpactMoons}
  * @see {@link generateRegularMoons}
  */
 export function generateMoons(settings, planet) {
@@ -35,10 +35,9 @@ export function generateMoons(settings, planet) {
 		// Minimal SMA values are rough approximations of Roche limits.
 		const safetyFactor = 2.0;
 		const binarySmaMin_REarth = 3.0 * (1 + 1) * planetRadius_REarth * safetyFactor;
-		const moonSmaMin_REarth = 3.0 * (1 + 0.5) * planetRadius_REarth * safetyFactor;
+		const regularMoonSmaMin_REarth = 3.0 * (1 + 0.5) * planetRadius_REarth * safetyFactor;
 
-		// Preventing generation beforehand if there's no room for stable orbits.
-		if (moonSmaMax_REarth < moonSmaMin_REarth)
+		if (moonSmaMax_REarth <= planetRadius_REarth)
 			return;
 		
 		// Relatively big chance for Pluto-Charon-like pairs, extremely small chance for binary supergiants.
@@ -58,7 +57,7 @@ export function generateMoons(settings, planet) {
 					planet.genData.impacts += 1;
 		});
 		
-		let regularMoonsOverrideChance = 0; // Meaning: if the planet didn't have giant impacts, it won't have an impact moon.
+		let impactDiskChance = 0;
 		let isBinary = false; // Meaning: if the planet didn't have giant impacts, it won't have a binary companion.
 		if (planet.genData.impacts > 0) {
 			// Deciding about making an impact moon or regular moons.
@@ -66,11 +65,11 @@ export function generateMoons(settings, planet) {
 			const regularMoonsOnlyMass = 20; // M⊕
 
 			if (planetMass_MEarth <= impactMoonsOnlyMass)
-				regularMoonsOverrideChance = 1.0; // An impact moon always replaces regular moons for planets with lower mass.
+				impactDiskChance = 1.0;
 			else if (planetMass_MEarth >= regularMoonsOnlyMass) 
-				regularMoonsOverrideChance = 0.0; // An impact moon never replaces regular moons for planets with higher mass.
+				impactDiskChance = 0.0;
 			else 
-				regularMoonsOverrideChance = Math.exp(-0.75 * (planetMass_MEarth - impactMoonsOnlyMass)); // Interpolation
+				impactDiskChance = Math.exp(-0.75 * (planetMass_MEarth - impactMoonsOnlyMass));
 			
 			// Deciding about making a binary planet instead of moons.
 			if (moonSmaMax_REarth > binarySmaMin_REarth) { // There should be a corridor between binary's Roche limit and reduced Hill sphere.
@@ -96,15 +95,15 @@ export function generateMoons(settings, planet) {
 		}
 		else {
 			// Moon(s) decided.
-			const isImpactMoon = prng.scope('impact-decision', () => prng() < regularMoonsOverrideChance);
+			const hasImpactDisk = prng.scope('impact-decision', () => prng() < impactDiskChance);
 
-			if (isImpactMoon) {
-				// Impact moon generation.
+			if (hasImpactDisk) {
+				const outerLimit_REarth = moonSmaMax_REarth * (1 - Math.max(0, planet.eccentricity));
 				prng.scope('impact-moon', () => {
-					generateImpactMoon(settings, planet, moonSmaMin_REarth, moonSmaMax_REarth);
+					generateImpactMoons(settings, planet, outerLimit_REarth);
 				});
 			}
-			else {
+			else if (moonSmaMax_REarth >= regularMoonSmaMin_REarth) {
 				// Regular moons generation.
 				prng.scope('regular-moons', () => {
 					generateRegularMoons(settings, planet, moonSmaMax_REarth);
@@ -461,64 +460,112 @@ function generateRegularMoons(settings, planet, moonSmaMax_REarth, moonSmaStartO
 }
 
 /**
- * Attempts to generate an impact moon for a planet. The moon's mass ratio is 1:50 to 1:150.
+ * Samples the surviving satellites and debris of one post-impact disk.
  * 
  * @param {T.GeneratorSettings} settings - Generation settings configuration.
  * @param {T.Planet} planet - Current planet.
- * @param {number} moonSmaMin_REarth - Calculated minimal SMA of a moon (approximate Roche limit).
- * @param {number} moonSmaMax_REarth - Calculated maximal SMA of a moon (planet's Hill sphere fraction).
+ * @param {number} outerLimit_REarth - Outer edge of the stable region at planetary periapsis.
  */
-function generateImpactMoon(settings, planet, moonSmaMin_REarth, moonSmaMax_REarth) {
+function generateImpactMoons(settings, planet, outerLimit_REarth) {
 	const hostSeed = planet.genData?.seed || 'planet';
-	const planetMass_MEarth = planet.mass.as(T.units.Mass.M_Earth);
+	const planetMass = planet.mass.as(T.units.Mass.M_Earth);
+	const planetRadius = planet.radius.as(T.units.Dist.R_Earth);
+	if (outerLimit_REarth <= planetRadius)
+		return;
 
-	// Chance to loose a moon due to violent collissions in the past, starting from 2nd impact.
-	const moonLossChance = 1 - Math.exp(-0.5 * (planet.genData.impacts - 1));
-
-	const { sma, moonMass_MEarth } = prng.scope('params', () => {
-		let sampledSma = 0; // Moon "plunges" (if loss triggered).
-		if (prng() < moonLossChance) {
-			if (prng() < 0.5) sampledSma = Infinity; // 50% chance: moon "ejects".
-			// 50% chance: moon "plunges" instead.
-		}
-		else {
-			// Moon stays. Valid SMA is set.
-			sampledSma = moonSmaMin_REarth + (moonSmaMax_REarth - moonSmaMin_REarth) * utils.randomRangeGaussian(0, 1);
+	// The disk regimes and accretion efficiencies are generator parameters.
+	const lightDiskChance = 0.20;
+	const { lightDisk, moonMasses } = prng.scope('disk', () => {
+		const lightDisk = prng() < lightDiskChance;
+		if (!lightDisk) {
+			const diskMass = planetMass * prng.range(0.02, 0.06);
+			return { lightDisk, moonMasses: [diskMass / 3] };
 		}
 
-		const sampledMass = sampledSma !== Infinity ? (planetMass_MEarth / prng.range(50.0, 150.0)) : 0;
-		return { sma: sampledSma, moonMass_MEarth: sampledMass };
+		const diskMass = planetMass * 10 ** prng.range(-5, -2);
+		const satelliteMass = diskMass * 10 ** prng.range(-3, -0.5);
+		const innerMass = satelliteMass * prng.range(0.15, 0.85);
+		return { lightDisk, moonMasses: [innerMass, satelliteMass - innerMass] };
 	});
 
-	if (sma !== Infinity) {
-		const moonMass = new T.Value(moonMass_MEarth, T.units.Mass.M_Earth);
-		const moonSma = new T.Value(sma, T.units.Dist.R_Earth);
-		const moonSeed = `${hostSeed}:impact-moon`;
+	// The aggregate impact count is a proxy for later disruption.
+	const moonLossChance = 1 - Math.exp(-0.5 * (planet.genData.impacts - 1));
+	const candidates = [];
+	let ringMass = 0;
+	let ringIceMass = 0;
+	let ringOuter = outerLimit_REarth;
+	for (const [index, mass] of moonMasses.entries()) {
+		const fate = prng.scope(['fate', index], () => {
+			if (prng() >= moonLossChance)
+				return 'survives';
+			return prng() < 0.5 ? 'ejected' : 'disrupted';
+		});
+		if (fate === 'ejected')
+			continue;
+
+		// Properties at a provisional orbit give the density and eccentricity needed for placement.
+		const moonSeed = index === 0 ? `${hostSeed}:impact-moon` : `${hostSeed}:impact-moon:${index}`;
 		const moon = prng.scope(moonSeed, () =>
-			planetGen.generatePlanet(settings, planet, moonSma, 
-				{ 
-					seed: moonSeed,
-					isMoon: true,
-					mass: moonMass,
-					retrograde: false,
-					moonType: T.moonTypes.Impact,
-				}
-			)
+			planetGen.generatePlanet(settings, planet, new T.Value(3 * planetRadius, T.units.Dist.R_Earth), {
+				seed: moonSeed,
+				isMoon: true,
+				mass: new T.Value(mass, T.units.Mass.M_Earth),
+				retrograde: false,
+				moonType: T.moonTypes.Impact,
+			})
 		);
-		
-		const rocheLimit = getRocheLimit(planet, moon);
-		const rocheLimit_REarth = rocheLimit.as(T.units.Dist.R_Earth);
-		if (sma <= rocheLimit_REarth) {
-			// Turning the moon into rings if it falls on the planet.
-			planet.rings.push(new T.RingSystem(
-				new T.Value(planet.radius.value * 1.2, planet.radius.unit), 
-				rocheLimit, 
-				moon.mass, 
-				moon.core.composition.ice
-			));
+		const rocheLimit = getRocheLimit(planet, moon).as(T.units.Dist.R_Earth);
+		const minPeriapsis = Math.max(1.03 * rocheLimit, planetRadius + moon.radius.as(T.units.Dist.R_Earth));
+		const smaMin = minPeriapsis / (1 - moon.eccentricity);
+		const smaMax = outerLimit_REarth / (1 + moon.eccentricity);
+		if (fate === 'disrupted' || smaMin >= smaMax) {
+			ringMass += mass;
+			ringIceMass += mass * moon.core.composition.ice;
+			ringOuter = Math.min(ringOuter, rocheLimit);
 		}
 		else {
-			planet.bodies.push(moon);
+			candidates.push({ moon, smaMin, smaMax });
 		}
+	}
+
+	if (candidates.length === 2) {
+		const [inner, outer] = candidates;
+		const pairMass = inner.moon.mass.as(T.units.Mass.M_Earth) + outer.moon.mass.as(T.units.Mass.M_Earth);
+		// Leave five mutual Hill radii between the inner apoapsis and outer periapsis.
+		const halfHillGap = 2.5 * Math.cbrt(pairMass / (3 * planetMass));
+		const hillRatio = (1 + inner.moon.eccentricity + halfHillGap) / (1 - outer.moon.eccentricity - halfHillGap);
+		const orbitRatio = Math.max(1.25, hillRatio);
+		const innerMax = Math.min(inner.smaMax, outer.smaMax / orbitRatio);
+		if (innerMax > inner.smaMin) {
+			inner.smaMax = innerMax;
+			outer.minOrbitRatio = orbitRatio;
+		}
+		else {
+			candidates.pop();
+		}
+	}
+
+	let previousSma = 0;
+	for (const { moon, smaMin, smaMax, minOrbitRatio = 1 } of candidates) {
+		const min = Math.max(smaMin, previousSma * minOrbitRatio);
+		// Keep light-disk moons close rather than spreading them across the entire Hill region.
+		const sma = prng.scope([moon.genData.seed, 'placement'], () => lightDisk
+			? min * prng.range(1, Math.min(2, smaMax / min))
+			: utils.randomRangeGaussian(min, smaMax));
+		moon.sma = new T.Value(sma, T.units.Dist.R_Earth);
+		prng.scope(moon.genData.seed, () => planetGen.planetGeneration_Stage2(moon));
+		planet.bodies.push(moon);
+		ringOuter = Math.min(ringOuter, sma * (1 - moon.eccentricity));
+		previousSma = sma;
+	}
+
+	const ringInner = 1.2 * planetRadius;
+	if (ringMass > 0 && ringOuter > ringInner) {
+		planet.rings.push(new T.RingSystem(
+			new T.Value(ringInner, T.units.Dist.R_Earth),
+			new T.Value(ringOuter, T.units.Dist.R_Earth),
+			new T.Value(ringMass, T.units.Mass.M_Earth),
+			ringIceMass / ringMass
+		));
 	}
 }
