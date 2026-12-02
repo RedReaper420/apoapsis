@@ -703,6 +703,7 @@ export class RingSystem {
  * @property {string} moonType - Moon type (`T.moonTypes`)
  * @property {boolean} retrograde - Retrograde orbit flag, assigned for some regular moons.
  * @property {Value} mass - Moon mass (unit: `Mass`).
+ * @property {number} [moonDiskIceFraction] - Initial ice mass fraction formed in a circumplanetary disk.
  * 
  * @property {BinaryStar|Star} parentStar - A star that hosts the planet.
  * @property {string} status - Planet's status that is assigned and used during the migration.

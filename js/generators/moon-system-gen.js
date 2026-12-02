@@ -333,6 +333,7 @@ function generateRegularMoons(settings, planet, moonSmaMax_REarth, moonSmaStartO
 	// Mass budget calculation
 	const planetMass_MMoon = planet.mass.as(T.units.Mass.M_Moon);
 	const planetMassFactor = 0.5 * Math.log10(planet.mass.as(T.units.Mass.M_Earth) + 1);
+	const planetRadius_AU = planet.radius.as(T.units.Dist.AU);
 
 	const { moonMasses, moonSmaStart_AU } = prng.scope('budget', () => {
 		let massBudget = planetMass_MMoon * planetMassFactor * 1e-4 * utils.randomRangeGaussian(0.7, 1.3);
@@ -353,11 +354,22 @@ function generateRegularMoons(settings, planet, moonSmaMax_REarth, moonSmaStartO
 		}
 
 		// Picking SMA for the first moon
-		const planetRadius_AU = planet.radius.as(T.units.Dist.AU);
 		const start_AU = planetRadius_AU * (10 ** prng.range(0.25, 1.0));
 
 		return { moonMasses: masses, moonSmaStart_AU: start_AU };
 	});
+
+	const moonDisk = planet.type === T.planetTypes.GasGiant && moonMasses.length > 0
+		? prng.scope('moon-disk', () => {
+			const stellarOrbiter = planet.parentBody instanceof T.BinaryPlanet ? planet.parentBody : planet;
+			// The stellar orbit before migration approximates the disk's supply of water ice.
+			const formationSma = Math.max(0.01, stellarOrbiter.genData.sma_init_norm ?? planet.genData.sma_norm);
+			const stellarSnowLine = consts.PHY_DIST_SNOW_LINE;
+			const iceSupply = 1 / (1 + Math.exp((stellarSnowLine - formationSma) / 0.72));
+			const iceLineInPlanetRadii = prng.range(10, 30) * utils.clamp(Math.sqrt(stellarSnowLine / formationSma), 0.55, 2.5);
+			return { iceLineInPlanetRadii, outerIceFraction: iceSupply * prng.range(0.25, 0.60) };
+		})
+		: undefined;
 
 	// Chance to loose a moon due to violent collissions in the past
 	const moonLossChance = planet.genData.impacts > 0
@@ -398,6 +410,16 @@ function generateRegularMoons(settings, planet, moonSmaMax_REarth, moonSmaStartO
 		const moonMass_MMoon = moonMasses[i];
 		const moonMass = new T.Value(moonMass_MMoon, T.units.Mass.M_Moon);
 
+		const moonDiskIceFraction = moonDisk && !slotOutcome.moonIsRetrograde
+			? prng.scope(['disk-ice', i], () => {
+				// Use the original slot even if the moon later plunges and becomes rings.
+				const orbitInPlanetRadii = sma / planetRadius_AU;
+				const condensedFraction = 1 / (1 + (moonDisk.iceLineInPlanetRadii / orbitInPlanetRadii) ** 5);
+				const traceIce = 0.0001 * 10 ** prng.range(0, 1.3);
+				return Math.min(0.65, traceIce + moonDisk.outerIceFraction * condensedFraction * prng.range(0.7, 1.15));
+			})
+			: undefined;
+
 		const moonSeed = `${hostSeed}:moon:${i}`;
 		const moon = prng.scope(moonSeed, () =>
 			planetGen.generatePlanet(settings, planet, moonSma, 
@@ -407,6 +429,7 @@ function generateRegularMoons(settings, planet, moonSmaMax_REarth, moonSmaStartO
 					mass: moonMass,
 					retrograde: slotOutcome.moonIsRetrograde,
 					moonType: T.moonTypes.Regular,
+					moonDiskIceFraction,
 				}
 			)
 		);

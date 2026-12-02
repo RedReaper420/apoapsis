@@ -101,7 +101,7 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 
 		planet.age = planet.genData.parentStar.age;
 		
-		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet));
+		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet, undefined, genData.moonDiskIceFraction));
 		planet.envelope = planet.genData.moonType === T.moonTypes.Binary
 			? prng.scope([bodySeed, 'envelope'], () => giants.makeGasGiant(planet)) // Binary component could be converted into a giant planet
 			: new T.Envelope(); // Other moon types are never giant planets
@@ -265,10 +265,11 @@ export function planetGeneration_Stage3(settings, planet) {
  * 
  * @param {T.Planet} planet A planet for which the core is being generated.
  * @param {object|undefined} profile - Mass curve warping profile.
+ * @param {number} [moonDiskIceFraction] - Ice mass fraction supplied by the circumplanetary disk.
  * 
  * @returns {T.Core} A planet core with a certain mass and a set of elements' fractions.
  */
-function generatePlanetCore(planet, profile) {
+function generatePlanetCore(planet, profile, moonDiskIceFraction) {
 	const planetCoreMass = prng.scope('mass', () => samplePlanetCoreMass(planet.genData, profile));
 
 	const coreIronFraction = prng.scope('iron', () => sampleCoreIronFraction(planet.genData, planetCoreMass));
@@ -302,21 +303,17 @@ function generatePlanetCore(planet, profile) {
 					const likeness_max = 0.75;
 					const likeness = prng.range(likeness_min, likeness_max);
 
-					let f_iron = parentBody.core.composition.iron * likeness + coreIronFraction * (1 - likeness);
-					let f_rock = parentBody.core.composition.rock * likeness + coreRockFraction * (1 - likeness);
-					let f_ice  = parentBody.core.composition.ice  * likeness + coreIceFraction  * (1 - likeness);
+					const f_iron = (parentBody.core.composition.iron * likeness + coreIronFraction * (1 - likeness)) ** prng.range(1.0, 1.3);
+					const f_rock = (parentBody.core.composition.rock * likeness + coreRockFraction * (1 - likeness)) ** prng.range(0.9, 1.1);
+					if (moonDiskIceFraction !== undefined) {
+						const dryIronShare = f_iron / (f_iron + f_rock);
+						const dryFraction = 1 - moonDiskIceFraction;
+						return new T.Core(planet.genData.mass, dryIronShare * dryFraction, (1 - dryIronShare) * dryFraction, moonDiskIceFraction);
+					}
 
-					f_iron = f_iron ** prng.range(1.0, 1.3); // Less iron
-					f_rock = f_rock ** prng.range(0.9, 1.1);
-					f_ice  = f_ice  ** prng.range(0.7, 1.0); // More ice
-
-					// Re-normalization
+					const f_ice = (parentBody.core.composition.ice * likeness + coreIceFraction * (1 - likeness)) ** prng.range(0.7, 1.0);
 					const f_total = f_iron + f_rock + f_ice;
-					f_iron /= f_total;
-					f_rock /= f_total;
-					f_ice /= f_total;
-					
-					return new T.Core(planet.genData.mass, f_iron, f_rock, f_ice);
+					return new T.Core(planet.genData.mass, f_iron / f_total, f_rock / f_total, f_ice / f_total);
 				}
 			}
 		});
