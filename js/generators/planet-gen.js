@@ -198,7 +198,7 @@ export function planetGeneration_Stage3(settings, planet) {
 			const T_eq = planet.temperature_eq.as(T.units.Temp.K);
 			const F_tidal = planet.F_tidal.total;
 
-			const T_eff = Math.pow( (T_eq ** 4) + (F_tidal / consts.PHY_SIGMA) , 1/4);
+			const T_eff = terrestrial.calculateEffectiveTemperature(T_eq, F_tidal);
 			planet.temperature_eff = new T.Value(T_eff, T.units.Temp.K);
 		}
 		else {
@@ -227,24 +227,24 @@ export function planetGeneration_Stage3(settings, planet) {
 				terrestrial.setOcean(planet);
 			});
 
-			planet.albedo = terrestrial.calculateAlbedo(planet);
-			terrestrial.setSurfaceTemperature(planet);
-
 			// Simplified simulation of the atmosphere's freezing at T < -223°C
-			if (planet.temperature.as(T.units.Temp.K) <= 50) {
-				planet.atmosphere.pressure.value *= 0.01 * (1 - Math.exp(-0.075 * planet.temperature.as(T.units.Temp.K)));
-
-				const A = 4 * Math.PI * (planet.radius.as(T.units.Dist.m) ** 2);
-				planet.atmosphere.mass.set(planet.atmosphere.pressure.as(T.units.Press.Pa) * A / planet.g.as(T.units.Acc.m_s2), T.units.Mass.kg);
-
-				planet.albedo = terrestrial.calculateAlbedo(planet);
-				terrestrial.setSurfaceTemperature(planet);
+			const temperature = planet.temperature.as(T.units.Temp.K);
+			if (temperature <= 50) {
+				const retention = 0.01 * (1 - Math.exp(-0.075 * temperature));
+				const gasMasses = atmosphere.getGasMasses(planet.atmosphere.composition, planet.atmosphere.mass.as(T.units.Mass.kg));
+				for (const gas in gasMasses) {
+					if (gas !== 'H2O') gasMasses[gas] *= retention;
+				}
+				Object.assign(planet.atmosphere, atmosphere.getAtmosphereFromGasMasses(gasMasses, atmosphere.getPressurePerMass(planet)));
+				prng.scope('ocean', () => terrestrial.setOcean(planet));
 			}
 
 			planet.life = prng.scope('life', () =>
 				life.calculateLife(planet, settings.planet_life_chance)
 			);
 			planet.vegetationColor = terrestrial.getVegetationColor(planet);
+			planet.glowColor = getGlowColor(planet.temperature);
+			if (planet.ocean === 'Lava') planet.oceanColor = planet.glowColor.slice(0, -2);
 		}
 		
 		// Atmosphere molar mass and scale height correction after all atmosphere-related recalculations

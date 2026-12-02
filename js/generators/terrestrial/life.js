@@ -444,26 +444,25 @@ function greatOxidationEvent(planet) {
 	if (currentComp['CO'])  currentComp['CO']  *= prng.range(0.001, 0.005) * massFactor; // Carbon monoxide oxidation
 	if (currentComp['SO2']) currentComp['SO2'] *= prng.range(0.001, 0.005) * massFactor * volcanicRetention; // Sulfur dioxide scrubbing
 
-	planet.atmosphere.composition = atmosphere.normalizeComposition(currentComp);
-
-	// Climate feedback recalculation
-	terrestrial.setSurfaceTemperature(planet);
-	terrestrial.setOcean(planet);
-	planet.albedo = terrestrial.calculateAlbedo(planet);
-	terrestrial.setSurfaceTemperature(planet);
+	applyDryComposition(planet, currentComp);
 
 	if (planet.ocean.includes('frozen')) {
 		// "Second chance": greenhouse gases accumulation
-		planet.atmosphere.composition['O2'] = (planet.atmosphere.composition['O2'] || 0) * prng.range(0.75, 0.85);
-		planet.atmosphere.composition['CO2'] = ((planet.atmosphere.composition['CO2'] || 0) + prng.range(0.001, 0.002)) * 4;
-		planet.atmosphere.composition['CH4'] = ((planet.atmosphere.composition['CH4'] || 0) + prng.range(0.0001, 0.0005)) * 2;
-		planet.atmosphere.composition = atmosphere.normalizeComposition(planet.atmosphere.composition);
-
-		terrestrial.setSurfaceTemperature(planet);
-		terrestrial.setOcean(planet);
-		planet.albedo = terrestrial.calculateAlbedo(planet);
-		terrestrial.setSurfaceTemperature(planet);
+		const composition = { ...planet.atmosphere.composition };
+		composition.O2 = (composition.O2 || 0) * prng.range(0.75, 0.85);
+		composition.CO2 = ((composition.CO2 || 0) + prng.range(0.001, 0.002)) * 4;
+		composition.CH4 = ((composition.CH4 || 0) + prng.range(0.0001, 0.0005)) * 2;
+		applyDryComposition(planet, composition);
 	}
 
 	return true;
+}
+
+function applyDryComposition(planet, { H2O, ...composition }) {
+	const mass = planet.atmosphere.mass.as(T.units.Mass.kg);
+	const { H2O: waterMass = 0 } = atmosphere.getGasMasses(planet.atmosphere.composition, mass);
+	const gasMasses = atmosphere.getGasMasses(composition, mass - waterMass);
+	gasMasses.H2O = waterMass;
+	Object.assign(planet.atmosphere, atmosphere.getAtmosphereFromGasMasses(gasMasses, atmosphere.getPressurePerMass(planet)));
+	terrestrial.setOcean(planet);
 }

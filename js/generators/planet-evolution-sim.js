@@ -476,20 +476,17 @@ class DissipationManager {
 		if (this.planet.type !== T.planetTypes.Terrestrial)
 			return;
 		
-		this.planetMass_ME = this.planet.mass.as(T.units.Mass.M_Earth);
 		this.planetMass_kg = this.planet.mass.as(T.units.Mass.kg);
-		this.planetRadius_RE = this.planet.radius.as(T.units.Dist.R_Earth);
 		this.planetRadius_m = this.planet.radius.as(T.units.Dist.m);
 		
-		this.v_esc = consts.PHY_EARTH_ESCAPE_VELOCITY * Math.sqrt(this.planetMass_ME / this.planetRadius_RE);
+		const massEarth = this.planet.mass.as(T.units.Mass.M_Earth);
+		const radiusEarth = this.planet.radius.as(T.units.Dist.R_Earth);
+		this.v_esc = consts.PHY_EARTH_ESCAPE_VELOCITY * Math.sqrt(massEarth / radiusEarth);
 
-		const atmosphereMass_MEarthAtm = this.planet.atmosphere.pressure.as(T.units.Press.atm) * (this.planetRadius_RE ** 4) / this.planetMass_ME;
-		this.atmosphereMass_kg = new T.Value(atmosphereMass_MEarthAtm, T.units.Mass.M_Earth_atm).as(T.units.Mass.kg);
+		this.atmosphereMass_kg = this.planet.atmosphere.mass.as(T.units.Mass.kg);
 		this.atmosphereMass_init_kg = this.atmosphereMass_kg;
 
-		this.atmosphere = {};
-		for (const gas in this.planet.atmosphere.composition)
-			this.atmosphere[gas] = this.planet.atmosphere.composition[gas] * this.atmosphereMass_init_kg;
+		this.atmosphere = atmosphere.getGasMasses(this.planet.atmosphere.composition, this.atmosphereMass_kg);
 
 		this.distance_AU = this.planet.genData.sma_norm * Math.sqrt(this.planet.genData.parentStar.luminosity);
 		this.distance_m = new T.Value(this.distance_AU, T.units.Dist.AU).as(T.units.Dist.m);
@@ -616,33 +613,7 @@ class DissipationManager {
 		if (this.atmosphereMass_init_kg === 0)
 			return;
 
-		this.atmosphereMass_kg = Math.max(0, this.atmosphereMass_kg);
-
-		if (this.atmosphereMass_kg === 0) {
-			this.planet.atmosphere = {
-				composition: {},
-				pressure: new T.Value(0, T.units.Press.Pa),
-				mass: new T.Value(0, T.units.Mass.kg),
-				scaleHeight: new T.Value(0, T.units.Dist.m),
-				mu: 0,
-			}
-			this.planet.temperature = new T.Value(this.planet.temperature_eff.value, this.planet.temperature_eff.unit);
-
-			return;
-		}
-
-		// Reconstruct composition fractions from the remaining partial masses of each gas
-		const updatedComposition = {};
-		for (const gas in this.atmosphere) {
-			if (this.atmosphere[gas] > 0)
-				updatedComposition[gas] = this.atmosphere[gas] / this.atmosphereMass_kg;
-		}
-		this.planet.atmosphere.composition = atmosphere.normalizeComposition(updatedComposition);
-
-		const atmosphereMass = new T.Value(this.atmosphereMass_kg, T.units.Mass.kg);
-		const P_surf = (atmosphereMass.as(T.units.Mass.M_Earth_atm) * this.planetMass_ME) / (this.planetRadius_RE**4);
-
-		this.planet.atmosphere.pressure = new T.Value(P_surf, T.units.Press.atm);
-		this.planet.atmosphere.mass = atmosphereMass;
+		Object.assign(this.planet.atmosphere,
+			atmosphere.getAtmosphereFromGasMasses(this.atmosphere, atmosphere.getPressurePerMass(this.planet)));
 	}
 }

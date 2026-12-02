@@ -1,5 +1,6 @@
 
 import * as T from "../../data/types.js";
+import consts from "../../data/consts.js";
 
 import * as ocean from "./ocean.js";
 import * as atmosphere from "./atmosphere.js";
@@ -123,7 +124,7 @@ export function calculateAlbedo(planet) {
 	const f_rock = planet.core.composition.rock;
 	const f_mat = f_iron + f_rock;
 
-	const albedo_land = 0.1 * (f_iron / f_mat) + 0.2 * (f_rock / f_mat);
+	const albedo_land = f_mat > 0 ? (0.1 * f_iron + 0.2 * f_rock) / f_mat : 0.2;
 	
 	const liqConfig = {
 		lava: 0.04,
@@ -141,7 +142,9 @@ export function calculateAlbedo(planet) {
 		}
 	}
 
-	const albedo_surface = albedo_land * (1 - planet.oceanCover) + albedo_ocean * planet.oceanCover;
+	const iceCover = planet.surfaceIceCover ?? 0;
+	const albedo_surface = albedo_land * (1 - planet.oceanCover - iceCover)
+		+ (planet.oceanAlbedo ?? albedo_ocean) * planet.oceanCover + 0.7 * iceCover;
 
 	const gasConfig = {
 		H2O: 0.65,
@@ -159,11 +162,13 @@ export function calculateAlbedo(planet) {
 		albedo_atmosphere_comp += albedo * Math.pow(fraction, 1/3);
 	}
 	albedo_atmosphere_comp = Math.min(0.8, albedo_atmosphere_comp) + Math.pow(Math.max(0, albedo_atmosphere_comp - 0.8), 3);
-	const albedo_atmosphere_press = 0.5 * (1 - Math.exp(-0.05 * planet.atmosphere.pressure.as(T.units.Press.atm)));
+	const pressure = planet.atmosphere.pressure.as(T.units.Press.atm);
+	// A thin column cannot reflect as much light as an optically thick atmosphere.
+	albedo_atmosphere_comp *= -Math.expm1(-pressure / 0.01);
+	const albedo_atmosphere_press = 0.5 * (1 - Math.exp(-0.05 * pressure));
 	const albedo_atmosphere = Math.max(albedo_atmosphere_comp, albedo_atmosphere_press);
 
-	const albedo = albedo_atmosphere + Math.pow(1 - albedo_atmosphere, 2) * albedo_surface;
-	return albedo;
+	return Math.min(0.95, albedo_atmosphere + (1 - albedo_atmosphere) ** 2 * albedo_surface);
 }
 
 /**
@@ -285,6 +290,7 @@ export function getVegetationColor(planet) {
  */
 export function generateAtmosphere(planet) {
 	atmosphere.generateAtmosphere(planet);
+	ocean.initializeSurfaceWater(planet);
 }
 
 /**
@@ -296,9 +302,77 @@ export function setSurfaceTemperature(planet) {
 }
 
 /**
- * @see {@link ocean.setOcean}
+ * Recalculates ocean, atmospheric water and surface temperature together.
  * @param {T.Planet} planet 
  */
 export function setOcean(planet) {
-	ocean.setOcean(planet);
+	if (planet.type !== T.planetTypes.Terrestrial) return;
+
+	const calculateOcean = ocean.createOceanModel(planet);
+	const blackBodyTemperature = planet.temperature_bb?.as(T.units.Temp.K);
+	const tidalFlux = planet.F_tidal?.total ?? 0;
+	const initialTemperature = blackBodyTemperature === undefined
+		? planet.temperature_eff.as(T.units.Temp.K)
+		: calculateEffectiveTemperature(blackBodyTemperature, tidalFlux);
+	const evaluateClimate = trialTemperature => {
+		const state = calculateOcean(trialTemperature);
+		const albedo = calculateAlbedo({ ...planet, ...state });
+		const equilibriumTemperature = blackBodyTemperature === undefined
+			? planet.temperature_eq
+			: new T.Value(blackBodyTemperature * (1 - albedo) ** 0.25, T.units.Temp.K);
+		const effectiveTemperature = blackBodyTemperature === undefined
+			? initialTemperature
+			: calculateEffectiveTemperature(equilibriumTemperature.value, tidalFlux);
+		const temperature = atmosphere.calculateSurfaceTemperature(effectiveTemperature, state.atmosphere);
+		return {
+			...state,
+			albedo,
+			temperature_eq: equilibriumTemperature,
+			temperature_eff: new T.Value(effectiveTemperature, T.units.Temp.K),
+			temperature: new T.Value(temperature, T.units.Temp.K),
+			residual: temperature - trialTemperature,
+		};
+	};
+
+	const { atmosphere: gasState, residual, ...surface } = solveClimate(evaluateClimate, initialTemperature);
+	const previousOcean = planet.ocean;
+	Object.assign(planet, surface);
+	Object.assign(planet.atmosphere, gasState);
+	ocean.setOceanAppearance(planet, previousOcean);
+}
+
+export function calculateEffectiveTemperature(equilibriumTemperature, tidalFlux) {
+	return (equilibriumTemperature ** 4 + tidalFlux / consts.PHY_SIGMA) ** 0.25;
+}
+
+function solveClimate(evaluateClimate, initialTemperature) {
+	const tolerance = 0.001; // K
+	let temperature = initialTemperature;
+	let best = evaluateClimate(temperature);
+	let state = best;
+
+	// A deterministic starting point keeps repeated calculations on the same climate branch.
+	for (let i = 0; i < 48; i++) {
+		if (Math.abs(state.residual) <= tolerance) return state;
+		temperature += state.residual / 2;
+		state = evaluateClimate(temperature);
+		if (Math.abs(state.residual) < Math.abs(best.residual)) best = state;
+	}
+	if (Math.abs(best.residual) <= tolerance) return best;
+
+	// Bracket a solution if the damped iteration stalls near a phase boundary.
+	let lower = 0;
+	let upper = Math.max(1, temperature, initialTemperature);
+	for (let i = 0; i < 16 && evaluateClimate(upper).residual > 0; i++) upper *= 2;
+
+	for (let i = 0; i < 40; i++) {
+		const trialTemperature = (lower + upper) / 2;
+		state = evaluateClimate(trialTemperature);
+		if (Math.abs(state.residual) <= tolerance) return state;
+		if (Math.abs(state.residual) < Math.abs(best.residual)) best = state;
+		if (state.residual > 0) lower = trialTemperature;
+		else upper = trialTemperature;
+		if (upper - lower <= 1e-8) break;
+	}
+	return best;
 }

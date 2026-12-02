@@ -167,8 +167,7 @@ export function generateAtmosphere(planet) {
 
 	const H = calculateScaleHeight(T_surf, g_Earth * consts.PHY_EARTH_G, mu);
 	
-	const A = 4 * Math.PI * (planet.radius.as(T.units.Dist.m) ** 2);
-	const atmosphereMass = new T.Value(P.as(T.units.Press.Pa) * A / planet.g.as(T.units.Acc.m_s2), T.units.Mass.kg);
+	const atmosphereMass = new T.Value(P.as(T.units.Press.Pa) / getPressurePerMass(planet), T.units.Mass.kg);
 
 	planet.atmosphere = {
 		pressure: P,
@@ -183,43 +182,35 @@ export function generateAtmosphere(planet) {
 }
 
 
-/**
- * Enriches planet's atmosphere with payload of 25% set substance's vapor, 25% CO2, and 50% N2, 
- * with mass increasing total atmosphere pressure by the set value.
- * @param {T.Planet} planet 
- * @param {string} substance 
- * @param {number} pressure 
- */
-export function enrichAtmosphere(planet, substance, pressure) {
-	const radius_RE = planet.radius.as(T.units.Dist.R_Earth);
-	const mass_ME = planet.mass.as(T.units.Mass.M_Earth);
-	const pressure_atm = new T.Value(pressure, T.units.Press.Pa).as(T.units.Press.atm);
-	
-	const payloadMass = pressure_atm * (radius_RE ** 4) / mass_ME;
-	const massRatio = payloadMass / (planet.atmosphere.mass.as(T.units.Mass.M_Earth_atm) + payloadMass);
-	
-	const payload = { N2: 0.50, CO2: 0.25 };
-	payload[substance] = 0.25;
+export function getPressurePerMass(planet) {
+	const area = 4 * Math.PI * planet.radius.as(T.units.Dist.m) ** 2;
+	return planet.g.as(T.units.Acc.m_s2) / area;
+}
 
-	const compositionMixed = {};
-	let compositionRaw = planet.atmosphere.composition;
-	for (const gas in payload)
-		compositionMixed[gas] = (compositionMixed[gas] || 0) + payload[gas] * massRatio;
-	for (const gas in compositionRaw)
-		compositionMixed[gas] = (compositionMixed[gas] || 0) + compositionRaw[gas] * (1 - massRatio);
-	
-	compositionRaw = compositionMixed;
-	const compositionFinal = normalizeComposition(compositionRaw);
+// Composition uses mole fractions. Phase changes and escape transfer mass in kg.
+export function getGasMasses(composition, mass) {
+	const molarMass = calculateMeanMolarMass(composition);
+	const gasMasses = {};
+	for (const [gas, fraction] of Object.entries(composition)) {
+		if (fraction > 0 && mass > 0)
+			gasMasses[gas] = mass * (fraction * getMolarMass(gas) / molarMass);
+	}
+	return gasMasses;
+}
 
-	planet.atmosphere.composition = compositionFinal;
-
-	planet.atmosphere.pressure.convertTo(T.units.Press.atm);
-	planet.atmosphere.pressure.value += pressure_atm;
-
-	planet.atmosphere.mass.convertTo(T.units.Mass.M_Earth_atm);
-	planet.atmosphere.mass.value += payloadMass;
-
-	setSurfaceTemperature(planet);
+export function getAtmosphereFromGasMasses(gasMasses, pressurePerMass) {
+	const amounts = {};
+	let mass = 0;
+	for (const [gas, gasMass] of Object.entries(gasMasses)) {
+		if (gasMass <= 0) continue;
+		mass += gasMass;
+		amounts[gas] = gasMass / getMolarMass(gas);
+	}
+	return {
+		pressure: new T.Value(mass * pressurePerMass, T.units.Press.Pa),
+		mass: new T.Value(mass, T.units.Mass.kg),
+		composition: normalizeComposition(amounts),
+	};
 }
 
 
@@ -229,7 +220,12 @@ export function enrichAtmosphere(planet, substance, pressure) {
  * @param {T.Planet} planet 
  */
 export function setSurfaceTemperature(planet) {
-	const totalPressureAtm = planet.atmosphere.pressure.as(T.units.Press.atm);
+	const temperature = calculateSurfaceTemperature(planet.temperature_eff.as(T.units.Temp.K), planet.atmosphere);
+	planet.temperature = new T.Value(temperature, T.units.Temp.K);
+}
+
+export function calculateSurfaceTemperature(effectiveTemperature, { pressure, composition }) {
+	const totalPressureAtm = pressure.as(T.units.Press.atm);
 
 	// Greenhouse coefficients (k_i) and saturation powers (alpha_i)
 	const greenhouseParams = {
@@ -244,7 +240,7 @@ export function setSurfaceTemperature(planet) {
 
 	let totalTau = 0;
 
-	for (const [gas, fraction] of Object.entries(planet.atmosphere.composition)) {
+	for (const [gas, fraction] of Object.entries(composition)) {
 		const params = greenhouseParams[gas];
 		if (!params || fraction <= 0) continue;
 
@@ -258,10 +254,7 @@ export function setSurfaceTemperature(planet) {
 
 	// Eddington approximation for gray atmosphere
 	// T_surf = T_eff * (1 + 0.75 * tau)^(1/4)
-	const T_eff = planet.temperature_eff.as(T.units.Temp.K);
-	const T_surf = T_eff * Math.pow(1 + 0.75 * totalTau, 0.25);
-
-	planet.temperature = new T.Value(T_surf, T.units.Temp.K);
+	return effectiveTemperature * Math.pow(1 + 0.75 * totalTau, 0.25);
 }
 
 export function normalizeComposition(composition) {
@@ -279,8 +272,12 @@ export function normalizeComposition(composition) {
 
 export function calculateMeanMolarMass(composition) {
 	let sum = 0;
-	for (const gas in composition) sum += composition[gas] * consts.PHY_MOLAR_MASSES[gas];
+	for (const gas in composition) sum += composition[gas] * getMolarMass(gas);
 	return sum;
+}
+
+function getMolarMass(gas) {
+	return consts.PHY_MOLAR_MASSES[gas] ?? 28;
 }
 
 /**
