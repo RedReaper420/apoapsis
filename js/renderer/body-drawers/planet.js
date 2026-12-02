@@ -1,22 +1,73 @@
 
 import * as THREE from "../../dependencies/three.module.min.js";
+import aleaPRNG from "../../dependencies/aleaPRNG-1.1-mod.js";
 import * as T from "../../data/types.js";
+import prng from "../../utils/prng.js";
 import * as utils from "../../utils/utils.js";
 import { getBodyTiltQuaternion } from "../body-drawers.js";
+import { createSimplexNoise } from "../islands-gen.js";
 import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms } from "./shadows.js";
 
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _qTilt = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 
+const SPHERICAL_MASS = 1e-4; // Earth masses
+const FULL_DEFORMATION_MASS = 1e-6;
+
 let sharedSphereGeo = null;
-function getPlanetGeometry() {
+function getPlanetGeometry(planet) {
 	if (!sharedSphereGeo) {
 		sharedSphereGeo = new THREE.SphereGeometry(1, 48, 32);
 		// Rotate +90 deg around X so poles align with +Z/-Z and equator lies in XY plane
 		sharedSphereGeo.rotateX(Math.PI / 2);
 	}
-	return sharedSphereGeo;
+
+	const mass = planet.mass.as(T.units.Mass.M_Earth);
+	if (!(mass < SPHERICAL_MASS)) return sharedSphereGeo;
+
+	// The first decade forms a triaxial ellipsoid. The second adds large-scale relief.
+	const decades = Math.log10(SPHERICAL_MASS / Math.max(mass, FULL_DEFORMATION_MASS));
+	const ellipsoid = Math.min(1, decades);
+	const irregularity = Math.max(0, decades - 1);
+	const rng = aleaPRNG(prng.getBaseSeed(), planet.genData?.seed || planet.name, 'asteroid-shape');
+	const xScale = 1 + rng.range(0.11, 0.16) * ellipsoid + 0.08 * irregularity;
+	const yScale = 1 + rng.range(0.02, 0.06) * ellipsoid + 0.025 * irregularity;
+	const axes = new THREE.Vector3(xScale, yScale, 1 / (xScale * yScale));
+	const { noise3D } = createSimplexNoise(rng);
+	const coarse = 0.045 * ellipsoid + 0.22 * irregularity;
+	const medium = 0.018 * ellipsoid + 0.032 * irregularity;
+	const fine = 0.008 * ellipsoid + 0.005 * irregularity;
+	const relief = (x, y, z) =>
+		coarse * noise3D(x * 1.1 + 9.2, y * 1.1, z * 1.1) +
+		medium * noise3D(x * 2.7, y * 2.7 + 13.7, z * 2.7) +
+		fine * noise3D(x * 5.4, y * 5.4, z * 5.4 + 23.1);
+
+	const geometry = sharedSphereGeo.clone();
+	const { position, normal } = geometry.attributes;
+	const direction = new THREE.Vector3();
+	const gradient = new THREE.Vector3();
+	const surface = new THREE.Vector3();
+	const step = 0.002;
+	for (let i = 0; i < position.count; i++) {
+		direction.fromBufferAttribute(position, i).normalize();
+		const { x, y, z } = direction;
+		const radius = 1 + relief(x, y, z);
+		surface.copy(direction).multiplyScalar(radius).multiply(axes);
+		position.setXYZ(i, surface.x, surface.y, surface.z);
+
+		// Sample the radial slope in 3D so normals agree across the UV seam and poles.
+		gradient.set(
+			relief(x + step, y, z) - relief(x - step, y, z),
+			relief(x, y + step, z) - relief(x, y - step, z),
+			relief(x, y, z + step) - relief(x, y, z - step)
+		).divideScalar(2 * step);
+		surface.copy(direction).multiplyScalar(radius + gradient.dot(direction)).sub(gradient).divide(axes).normalize();
+		normal.setXYZ(i, surface.x, surface.y, surface.z);
+	}
+	geometry.computeBoundingBox();
+	geometry.computeBoundingSphere();
+	return geometry;
 }
 
 const PLANET_VERTEX_SHADER = `
@@ -327,7 +378,7 @@ function getPlanetMaterialParams(planet) {
 }
 
 /**
- * Updates or creates the 3D sphere mesh for a planet.
+ * Updates or creates the 3D surface mesh for a planet.
  * @param {number} simTime
  */
 export default function drawPlanet(simTime = 0) {
@@ -393,7 +444,9 @@ export default function drawPlanet(simTime = 0) {
 			}
 		});
 
-		const mesh = new THREE.Mesh(getPlanetGeometry(), mat);
+		const geometry = getPlanetGeometry(this);
+		const mesh = new THREE.Mesh(geometry, mat);
+		mesh.userData.disposeGeometry = geometry !== sharedSphereGeo;
 		b3d.planetMat = mat;
 		b3d.planetMesh = mesh;
 		b3d.group.add(mesh);

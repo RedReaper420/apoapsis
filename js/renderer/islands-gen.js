@@ -3,14 +3,14 @@ import aleaPRNG from "../dependencies/aleaPRNG-1.1-mod.js";
 import prng from "../utils/prng.js";
 import * as utils from "../utils/utils.js";
 
-// --- Simplex Noise ---
-const FastNoise = (() => {
+// The default kernel gives continuous 3D slopes for displaced geometry.
+export function createSimplexNoise(rng = Math.random, radiusSq3D = 0.5) {
 	const F2 = 0.5 * (Math.sqrt(3.0) - 1.0);
 	const G2 = (3.0 - Math.sqrt(3.0)) / 6.0;
 
 	const p = new Uint8Array(256);
 	for (let i = 0; i < 256; i++)
-		p[i] = Math.floor(Math.random() * 256);
+		p[i] = Math.floor(rng() * 256);
 	
 	const perm = new Uint8Array(512);
 	const permMod12 = new Uint8Array(512);
@@ -33,6 +33,7 @@ const FastNoise = (() => {
 
 	const F3 = 1.0 / 3.0;
 	const G3 = 1.0 / 6.0;
+	const scale3D = 32.0 * (0.6 / radiusSq3D) ** 4;
 
 	return {
 		reseed(rng = Math.random) {
@@ -114,22 +115,24 @@ const FastNoise = (() => {
 			const gi1 = permMod12[ii + i1 + perm[jj + j1 + perm[kk + k1]]] * 3;
 			const gi2 = permMod12[ii + i2 + perm[jj + j2 + perm[kk + k2]]] * 3;
 			const gi3 = permMod12[ii + 1 + perm[jj + 1 + perm[kk + 1]]] * 3;
-			let t0 = 0.6 - x0*x0 - y0*y0 - z0*z0;
+			let t0 = radiusSq3D - x0*x0 - y0*y0 - z0*z0;
 			if (t0 < 0) n0 = 0.0;
 			else { t0 *= t0; n0 = t0 * t0 * (grad3d[gi0]*x0 + grad3d[gi0+1]*y0 + grad3d[gi0+2]*z0); }
-			let t1 = 0.6 - x1*x1 - y1*y1 - z1*z1;
+			let t1 = radiusSq3D - x1*x1 - y1*y1 - z1*z1;
 			if (t1 < 0) n1 = 0.0;
 			else { t1 *= t1; n1 = t1 * t1 * (grad3d[gi1]*x1 + grad3d[gi1+1]*y1 + grad3d[gi1+2]*z1); }
-			let t2 = 0.6 - x2*x2 - y2*y2 - z2*z2;
+			let t2 = radiusSq3D - x2*x2 - y2*y2 - z2*z2;
 			if (t2 < 0) n2 = 0.0;
 			else { t2 *= t2; n2 = t2 * t2 * (grad3d[gi2]*x2 + grad3d[gi2+1]*y2 + grad3d[gi2+2]*z2); }
-			let t3 = 0.6 - x3*x3 - y3*y3 - z3*z3;
+			let t3 = radiusSq3D - x3*x3 - y3*y3 - z3*z3;
 			if (t3 < 0) n3 = 0.0;
 			else { t3 *= t3; n3 = t3 * t3 * (grad3d[gi3]*x3 + grad3d[gi3+1]*y3 + grad3d[gi3+2]*z3); }
-			return 32.0 * (n0 + n1 + n2 + n3);
+			return scale3D * (n0 + n1 + n2 + n3);
 		}
 	};
-})();
+}
+
+const FastNoise = createSimplexNoise(Math.random, 0.6);
 
 function hexToRgb(hex) {
 	hex = hex.replace('#', '');

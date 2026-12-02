@@ -199,6 +199,9 @@ class Renderer {
 				if (child.children && child.children.length > 0) {
 					disposeGroup(child);
 				}
+				if (child.userData.disposeGeometry) {
+					child.geometry.dispose();
+				}
 				if (child.material) {
 					if (child.material.uniforms?.uMap?.value) {
 						child.material.uniforms.uMap.value.dispose();
