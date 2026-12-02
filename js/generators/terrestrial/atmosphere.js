@@ -276,7 +276,7 @@ export function calculateMeanMolarMass(composition) {
 	return sum;
 }
 
-function getMolarMass(gas) {
+export function getMolarMass(gas) {
 	return consts.PHY_MOLAR_MASSES[gas] ?? 28;
 }
 

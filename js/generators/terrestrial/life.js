@@ -464,5 +464,5 @@ function applyDryComposition(planet, { H2O, ...composition }) {
 	const gasMasses = atmosphere.getGasMasses(composition, mass - waterMass);
 	gasMasses.H2O = waterMass;
 	Object.assign(planet.atmosphere, atmosphere.getAtmosphereFromGasMasses(gasMasses, atmosphere.getPressurePerMass(planet)));
-	terrestrial.setOcean(planet);
+	terrestrial.setOcean(planet, planet.temperature.as(T.units.Temp.K));
 }

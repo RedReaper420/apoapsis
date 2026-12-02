@@ -224,7 +224,7 @@ export function planetGeneration_Stage3(settings, planet) {
 
 		if (planet.type === T.planetTypes.Terrestrial) {
 			prng.scope('ocean', () => {
-				terrestrial.setOcean(planet);
+				terrestrial.setOcean(planet, planet.temperature.as(T.units.Temp.K));
 			});
 
 			// Simplified simulation of the atmosphere's freezing at T < -223°C
@@ -236,7 +236,7 @@ export function planetGeneration_Stage3(settings, planet) {
 					if (gas !== 'H2O') gasMasses[gas] *= retention;
 				}
 				Object.assign(planet.atmosphere, atmosphere.getAtmosphereFromGasMasses(gasMasses, atmosphere.getPressurePerMass(planet)));
-				prng.scope('ocean', () => terrestrial.setOcean(planet));
+				prng.scope('ocean', () => terrestrial.setOcean(planet, temperature));
 			}
 
 			planet.life = prng.scope('life', () =>

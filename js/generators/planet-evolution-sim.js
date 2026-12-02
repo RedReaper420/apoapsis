@@ -2,6 +2,13 @@
 import * as utils from "../utils/utils.js";
 import * as T from "../data/types.js";
 import consts from "../data/consts.js";
+import * as atmosphere from "./terrestrial/atmosphere.js";
+import { createWaterPartition, initializeSurfaceWater } from "./terrestrial/ocean.js";
+import { calculateSurfaceClimate } from "./terrestrial/terrestrial.js";
+import {
+	getRockOxygenCapacity, getWaterColumnAbsorption, getWaterEscapeRates,
+	HYDROGEN_MASS_FRACTION, HYDROGEN_MOLAR_MASS, WATER_MOLECULE_MASS,
+} from "./terrestrial/water-escape.js";
 
 export class PlanetEvolution {
 	/**
@@ -25,20 +32,25 @@ export class PlanetEvolution {
 
 	doTheEvolution() {
 		let d_t = 1e4;
-		let t = d_t;
+		let t = 0;
 		const t_target = this.planet.age.as(T.units.Time.y);
 
 		while (t < t_target) {
-			this.rotationManager.setRotationTime(t);
-			this.solarManager.calculateSolarActivity(t);
-			this.magnetManager.setMagneticField(t);
-			this.dissipationManager.dissipateAtmosphere(d_t, t);
+			const nextTime = Math.min(t + d_t, t_target);
+			const interval = nextTime - t;
+			// The final partial interval uses the last magnetic sample shared with moons.
+			const magneticTime = nextTime < t_target || t === 0 ? nextTime : t;
+			this.solarManager.calculateSolarActivity(nextTime);
+			if (magneticTime === nextTime) {
+				this.rotationManager.setRotationTime(nextTime);
+				this.magnetManager.setMagneticField(nextTime);
+			}
+			this.dissipationManager.dissipateAtmosphere(interval, magneticTime);
+			t = nextTime;
 			
 			// Floating (increasing) timestep
 			d_t *= 1.05; 
 			d_t = Math.round(d_t);
-
-			t += d_t;
 		}
 
 		this.dissipationManager.applyStripping();
@@ -308,7 +320,6 @@ class SolarManager {
 }
 
 import {getMaterialRadius} from './planet-gen.js';
-import * as atmosphere from './terrestrial/atmosphere.js';
 
 class MagnetManager {
 	/**
@@ -464,7 +475,7 @@ class MagnetManager {
 
 class DissipationManager {
 	/**
-	 * Module that integtates atmosphere dissipation.
+	 * Integrates atmospheric escape and replenishment of water vapor.
 	 * 
 	 * @param {PlanetEvolution} evo 
 	 */
@@ -483,10 +494,18 @@ class DissipationManager {
 		const radiusEarth = this.planet.radius.as(T.units.Dist.R_Earth);
 		this.v_esc = consts.PHY_EARTH_ESCAPE_VELOCITY * Math.sqrt(massEarth / radiusEarth);
 
-		this.atmosphereMass_kg = this.planet.atmosphere.mass.as(T.units.Mass.kg);
-		this.atmosphereMass_init_kg = this.atmosphereMass_kg;
-
-		this.atmosphere = atmosphere.getGasMasses(this.planet.atmosphere.composition, this.atmosphereMass_kg);
+		if (this.planet.surfaceWaterMass === undefined) initializeSurfaceWater(this.planet);
+		const gasState = this.planet.atmosphere;
+		this.atmosphere = atmosphere.getGasMasses(gasState.composition, gasState.mass.as(T.units.Mass.kg));
+		this.surfaceWaterMass = this.planet.surfaceWaterMass;
+		this.pressurePerMass = atmosphere.getPressurePerMass(this.planet);
+		this.area = 4 * Math.PI * this.planetRadius_m ** 2;
+		this.gravity = this.planet.g.as(T.units.Acc.m_s2);
+		this.remainingOxygenCapacity = getRockOxygenCapacity(
+			this.planet.core.mass.as(T.units.Mass.kg) * this.planet.core.composition.rock
+		);
+		this.waterLoss = { photolyzed: 0, stripped: 0, hydrogenEscaped: 0, oxygenDragged: 0, oxygenAbsorbed: 0 };
+		this.atmosphericOxygenEscaped = 0;
 
 		this.distance_AU = this.planet.genData.sma_norm * Math.sqrt(this.planet.genData.parentStar.luminosity);
 		this.distance_m = new T.Value(this.distance_AU, T.units.Dist.AU).as(T.units.Dist.m);
@@ -496,33 +515,77 @@ class DissipationManager {
 		if (this.planet.type !== T.planetTypes.Terrestrial)
 			return;
 
-		if (this.atmosphereMass_init_kg === 0 || this.atmosphereMass_kg <= 0)
-			return;
-
-		let totalMass_kg = 0;
-		for (const gas in this.atmosphere)
-			totalMass_kg += this.atmosphere[gas];
-
-		if (totalMass_kg <= 0) {
-			this.atmosphereMass_kg = 0;
-			return;
-		}
-
-		const R_p = this.planetRadius_m;
-		const M_p = this.planetMass_kg;
 		const F_XUV = this.evo.solarManager.L_XUV / (4 * Math.PI * (this.distance_m ** 2));
+		// Energy-limited escape in kg/s at unit efficiency.
+		const thermalScale = Math.PI * F_XUV * this.planetRadius_m ** 3 / (consts.PHY_G * this.planetMass_kg);
+		const windRate = this.calculateWindLoss(t);
+		let remainingTime = d_t * 365.25 * 24 * 60 * 60;
+		// The atmosphere can take up to 64 substeps between stellar and magnetic updates.
+		const minimumStep = remainingTime / 64;
 
+		while (remainingTime > 0) {
+			const gasState = this.equilibrateWater();
+			const totalMass = Object.values(this.atmosphere).reduce((sum, mass) => sum + mass, 0);
+			if (totalMass === 0) return;
+
+			const rates = this.calculateLossRates(gasState, totalMass, F_XUV, thermalScale, windRate);
+			const waterMass = this.surfaceWaterMass + (this.atmosphere.H2O ?? 0);
+			const step = this.getLossTimeStep(remainingTime, minimumStep, waterMass, totalMass, rates);
+			this.applyLossRates(rates, step, waterMass);
+			remainingTime -= step;
+		}
+	}
+
+	equilibrateWater(final = false) {
+		const waterMass = this.surfaceWaterMass + (this.atmosphere.H2O ?? 0);
+		const previous = this.climate;
+		if (waterMass === 0 && (!previous || previous.waterMass === 0)) return;
+
+		// Repartition at every loss step. Recalculate the temperature after significant
+		// changes to the water inventory or individual dry gas masses.
+		let dryChange = 0;
+		if (previous) {
+			for (const gas in this.atmosphere) {
+				if (gas !== 'H2O') dryChange += Math.abs(this.atmosphere[gas] - (previous.gasMasses[gas] ?? 0));
+			}
+		}
+		let state;
+		if (final || !previous || Math.abs(waterMass - previous.waterMass) > 0.02 * previous.waterMass ||
+			dryChange > 0.02 * previous.atmosphereMass) {
+			state = calculateSurfaceClimate(this.planet, this.atmosphere, this.surfaceWaterMass, previous?.temperature);
+			this.climate = {
+				waterMass,
+				atmosphereMass: state.atmosphere.mass.as(T.units.Mass.kg),
+				gasMasses: { ...state.gasMasses },
+				temperature: state.temperature.as(T.units.Temp.K),
+				effectiveTemperature: state.temperature_eff.as(T.units.Temp.K),
+			};
+			if (final) {
+				this.planet.temperature = state.temperature;
+				this.planet.temperature_eff = state.temperature_eff;
+				this.planet.temperature_eq = state.temperature_eq;
+			}
+		} else {
+			const partition = createWaterPartition(this.planet, this.atmosphere, this.surfaceWaterMass);
+			state = partition(previous.temperature);
+		}
+		this.atmosphere = state.gasMasses;
+		this.surfaceWaterMass = state.surfaceWaterMass;
+		return state.atmosphere;
+	}
+
+	calculateLossRates(gasState, totalMass, F_XUV, thermalScale, windRate) {
 		// Fraction of strong infrared radiative coolants in the thermosphere (CO2 15 um, SO2, H2O, CO/NO)
 		const coolantMass_kg =
 			(this.atmosphere.CO2 || 0) +
 			(this.atmosphere.SO2 || 0) +
 			0.5 * (this.atmosphere.H2O || 0) +
 			0.25 * (this.atmosphere.CO || 0);
-		const f_cool = coolantMass_kg / totalMass_kg;
+		const f_cool = coolantMass_kg / totalMass;
 
 		// Effective XUV heating efficiency and exobase temperatures (Earth today: F_XUV ~ 0.00464 W/m^2 -> T_exo ~ 1000 K).
 		// Under extreme XUV flux CO2 photodissociates, weakening IR line cooling.
-		const T_eff = this.planet.temperature_eff.as(T.units.Temp.K);
+		const T_eff = this.climate?.effectiveTemperature ?? this.planet.temperature_eff.as(T.units.Temp.K);
 		const xuvRatio = F_XUV / 0.00464;
 		const coolEff = f_cool / (1 + xuvRatio / 2500);
 		const eps_heavy = 0.005 + 0.095 * Math.exp(-8 * coolEff);
@@ -533,10 +596,101 @@ class DissipationManager {
 		// Light gases (H/He) diffuse above the homopause where heavy IR coolants are depleted
 		const T_exo_light = utils.clamp(T_eff + xuvHeating / (1 + 1.5 * coolEff), T_eff, 15000);
 
-		// Energy-limited (hydrodynamic) escape base rate (per unit efficiency): dM/dt = eps * L_XUV * R_p^3 / (4 * G * M_p * a^2)
-		const M_thermal_unit = (this.evo.solarManager.L_XUV * (R_p ** 3)) / (4 * consts.PHY_G * M_p * (this.distance_m ** 2));
+		const dryLosses = {};
+		let dryThermal = 0;
+		let dryLossRate = 0;
+		for (const [gas, mass] of Object.entries(this.atmosphere)) {
+			if (gas === 'H2O' || mass <= 0) continue;
+			const fraction = mass / totalMass;
+			const isLight = gas === 'H2' || gas === 'He';
+			const molarMass = gas === 'H2' ? HYDROGEN_MOLAR_MASS : atmosphere.getMolarMass(gas) / 1000;
+			const efficiency = isLight ? eps_light : eps_heavy;
+			const jeansFactor = this.getJeansFactor(molarMass, isLight ? T_exo_light : T_exo_heavy);
+			const thermalLoss = efficiency * thermalScale * jeansFactor * fraction;
+			dryThermal += thermalLoss;
+			dryLosses[gas] = thermalLoss + windRate * fraction;
+			dryLossRate += dryLosses[gas];
+		}
 
+		let hydrogen = 0;
+		let oxygen = 0;
+		let waterWind = 0;
+		const vaporMass = this.atmosphere.H2O ?? 0;
+		if (gasState && vaporMass > 0) {
+			// A thin water column intercepts only part of the incident radiation.
+			const absorption = getWaterColumnAbsorption(vaporMass, this.area);
+			const thermalBudget = Math.max(0, eps_light * thermalScale - dryThermal);
+			const hydrogenBudget = absorption * thermalBudget * this.getJeansFactor(HYDROGEN_MOLAR_MASS, T_exo_light);
+			({ hydrogen, oxygen } = getWaterEscapeRates(gasState, this.climate, this.gravity, this.area, hydrogenBudget));
+			// Use the same characteristic column to limit wind coupling in a near vacuum.
+			waterWind = windRate * vaporMass / totalMass * getWaterColumnAbsorption(totalMass, this.area);
+		}
+		return {
+			dryLosses,
+			dryLossRate,
+			waterWind,
+			waterPhotolyzed: hydrogen / HYDROGEN_MASS_FRACTION,
+			oxygenDragged: oxygen,
+		};
+	}
+
+	getJeansFactor(molarMass, temperature) {
+		const lambda = consts.PHY_G * this.planetMass_kg * molarMass / (this.planetRadius_m * consts.PHY_R_GAS * temperature);
+		const criticalLambda = 2.8;
+		return lambda <= criticalLambda ? 1 : (1 + lambda) / (1 + criticalLambda) * Math.exp(criticalLambda - lambda);
+	}
+
+	getLossTimeStep(remaining, minimum, waterMass, atmosphereMass, rates) {
+		if (waterMass === 0) return remaining;
+
+		const waterRate = rates.waterWind + rates.waterPhotolyzed;
+		const retainedOxygenRate = Math.max(0, rates.waterPhotolyzed * (1 - HYDROGEN_MASS_FRACTION) - rates.oxygenDragged);
+		const timeToOxidize = this.remainingOxygenCapacity > 0 && retainedOxygenRate > 0
+			? this.remainingOxygenCapacity / retainedOxygenRate
+			: Infinity;
+		const oxygenAccumulation = this.remainingOxygenCapacity === 0 ? retainedOxygenRate : 0;
+		const atmosphereRate = rates.dryLossRate + oxygenAccumulation + waterRate * (this.atmosphere.H2O ?? 0) / waterMass;
+		const waterStep = waterRate > 0 ? 0.05 * waterMass / waterRate : Infinity;
+		const atmosphereStep = atmosphereRate > 0 ? 0.05 * atmosphereMass / atmosphereRate : Infinity;
+		return Math.min(remaining, Math.max(minimum, Math.min(waterStep, atmosphereStep, timeToOxidize)));
+	}
+
+	applyLossRates(rates, duration, waterMass) {
+		for (const [gas, rate] of Object.entries(rates.dryLosses)) {
+			const loss = Math.min(this.atmosphere[gas], rate * duration);
+			this.atmosphere[gas] -= loss;
+			if (gas === 'O2') this.atmosphericOxygenEscaped += loss;
+		}
+		if (waterMass === 0) return;
+
+		// Share the remaining water between the two loss channels at exhaustion.
+		const waterRate = rates.waterWind + rates.waterPhotolyzed;
+		if (waterRate === 0) return;
+		const predictedLoss = waterRate * duration;
+		const waterLost = waterMass - predictedLoss < WATER_MOLECULE_MASS ? waterMass : predictedLoss;
+		const stripped = waterLost * (rates.waterWind / waterRate);
+		const photolyzed = waterLost * (rates.waterPhotolyzed / waterRate);
+		const hydrogen = photolyzed * HYDROGEN_MASS_FRACTION;
+		const oxygenReleased = photolyzed - hydrogen;
+		const oxygenDragged = Math.min(oxygenReleased, waterLost * (rates.oxygenDragged / waterRate));
+		const oxygenRetained = oxygenReleased - oxygenDragged;
+		const oxygenAbsorbed = Math.min(oxygenRetained, this.remainingOxygenCapacity);
+		this.remainingOxygenCapacity -= oxygenAbsorbed;
+		if (oxygenRetained > oxygenAbsorbed)
+			this.atmosphere.O2 = (this.atmosphere.O2 ?? 0) + (oxygenRetained - oxygenAbsorbed);
+
+		this.atmosphere.H2O = Math.max(0, this.atmosphere.H2O - waterLost);
+		this.surfaceWaterMass = Math.max(0, waterMass - waterLost - this.atmosphere.H2O);
+		this.waterLoss.stripped += stripped;
+		this.waterLoss.photolyzed += photolyzed;
+		this.waterLoss.hydrogenEscaped += hydrogen;
+		this.waterLoss.oxygenDragged += oxygenDragged;
+		this.waterLoss.oxygenAbsorbed += oxygenAbsorbed;
+	}
+
+	calculateWindLoss(t) {
 		// Solar wind stripping
+		const R_p = this.planetRadius_m;
 		const eta = 0.005;
 		const P_sw = this.evo.solarManager.p_sw;
 		const M_wind = eta * ((P_sw * Math.PI * (R_p ** 2)) / (this.v_esc ** 2));
@@ -550,17 +704,17 @@ class DissipationManager {
 					parentMagneticField = 0;
 				}
 				else if (this.planet === this.planet.parentBody.secondary) {
-					parentMagneticField = this.planet.parentBody.primary.magnetosphereHistory.get(t).as(T.units.Dist.m) - this.planet.sma.as(T.units.Dist.m);
+					parentMagneticField = this.getParentMagneticRadius(this.planet.parentBody.primary, t) - this.planet.sma.as(T.units.Dist.m);
 				}
 				else {
 					parentMagneticField = Math.max(
-						this.planet.parentBody.primary.magnetosphereHistory.get(t).as(T.units.Dist.m) - this.planet.sma.as(T.units.Dist.m),
-						this.planet.parentBody.secondary.magnetosphereHistory.get(t).as(T.units.Dist.m) - this.planet.sma.as(T.units.Dist.m)
+						this.getParentMagneticRadius(this.planet.parentBody.primary, t) - this.planet.sma.as(T.units.Dist.m),
+						this.getParentMagneticRadius(this.planet.parentBody.secondary, t) - this.planet.sma.as(T.units.Dist.m)
 					);
 				}
 			}
 			else {
-				parentMagneticField = this.planet.parentBody.magnetosphereHistory.get(t).as(T.units.Dist.m) - this.planet.sma.as(T.units.Dist.m);
+				parentMagneticField = this.getParentMagneticRadius(this.planet.parentBody, t) - this.planet.sma.as(T.units.Dist.m);
 			}
 		}
 		parentMagneticField = Math.max(0, parentMagneticField);
@@ -569,51 +723,21 @@ class DissipationManager {
 			this.planet.magnetosphereRadius.as(T.units.Dist.m) / R_p,
 			parentMagneticField / R_p
 		);
-		const f_mag = utils.clamp(Math.exp(-(magnetopauseRatio - 1.2)), 0.01, 1);
+		return M_wind * utils.clamp(Math.exp(-(magnetopauseRatio - 1.2)), 0.01, 1);
+	}
 
-		// Applying species-selective thermal (hydrodynamic / Jeans) escape and solar wind stripping
-		const years_to_seconds = 365.25 * 24 * 60 * 60;
-		const dt_s = d_t * years_to_seconds;
-		const lambda_crit = 2.8; // Critical Jeans parameter for hydrodynamic blow-off transition
-
-		let newTotalMass_kg = 0;
-		for (const gas in this.atmosphere) {
-			const gasMass_kg = this.atmosphere[gas];
-			if (gasMass_kg <= 0)
-				continue;
-
-			const fraction = gasMass_kg / totalMass_kg;
-			const isLightGas = (gas === 'H2') || (gas === 'He');
-			// H2 photodissociates into atomic H in the XUV-heated exosphere
-			const gasMu = gas === 'H2' ? 1.008 : (consts.PHY_MOLAR_MASSES[gas] || 28);
-			const mu_kg = gasMu / 1000;
-			const T_exo = isLightGas ? T_exo_light : T_exo_heavy;
-			const eps_gas = isLightGas ? eps_light : eps_heavy;
-
-			// Jeans escape parameter at the exobase: lambda = (G * M_p * mu) / (R_p * R_gas * T_exo)
-			const lambda = (consts.PHY_G * M_p * mu_kg) / (R_p * consts.PHY_R_GAS * T_exo);
-
-			// Below lambda_crit the gas escapes hydrodynamically (energy-limited); above it, escape is exponentially suppressed (Jeans regime)
-			const f_jeans = lambda <= lambda_crit
-				? 1.0
-				: ((1 + lambda) / (1 + lambda_crit)) * Math.exp(-(lambda - lambda_crit));
-
-			const M_loss_gas = (eps_gas * M_thermal_unit * f_jeans + f_mag * M_wind) * fraction * dt_s;
-			this.atmosphere[gas] = Math.max(0, gasMass_kg - M_loss_gas);
-			newTotalMass_kg += this.atmosphere[gas];
-		}
-
-		this.atmosphereMass_kg = newTotalMass_kg;
+	getParentMagneticRadius(parent, t) {
+		const radius = parent.magnetosphereHistory?.get(t) ?? parent.magnetosphereRadius;
+		return radius?.as(T.units.Dist.m) ?? 0;
 	}
 
 	applyStripping() {
 		if (this.planet.type !== T.planetTypes.Terrestrial)
 			return;
 
-		if (this.atmosphereMass_init_kg === 0)
-			return;
-
+		this.equilibrateWater(true);
+		this.planet.surfaceWaterMass = this.surfaceWaterMass;
 		Object.assign(this.planet.atmosphere,
-			atmosphere.getAtmosphereFromGasMasses(this.atmosphere, atmosphere.getPressurePerMass(this.planet)));
+			atmosphere.getAtmosphereFromGasMasses(this.atmosphere, this.pressurePerMass));
 	}
 }

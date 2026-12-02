@@ -32,25 +32,40 @@ export function initializeSurfaceWater(planet) {
 	planet.surfaceWaterMass = getSurfaceWaterMass(planet, gasMasses.H2O ?? 0);
 }
 
-export function createOceanModel(planet) {
-	const gasMasses = atmosphere.getGasMasses(planet.atmosphere.composition, planet.atmosphere.mass.as(T.units.Mass.kg));
-	const { H2O: initialVaporMass = 0, ...dryGasMasses } = gasMasses;
-	const surfaceWaterMass = planet.surfaceWaterMass ?? getSurfaceWaterMass(planet, initialVaporMass);
-	const waterBudget = surfaceWaterMass + initialVaporMass;
-	const dryMass = Object.values(dryGasMasses).reduce((total, mass) => total + mass, 0);
-	const pressurePerMass = atmosphere.getPressurePerMass(planet);
-	const dryAtmosphere = atmosphere.getAtmosphereFromGasMasses(dryGasMasses, pressurePerMass);
-	const dryMolarMass = atmosphere.calculateMeanMolarMass(dryAtmosphere.composition);
-	const dryGasEquivalent = dryMass > 0 ? dryMass * WATER_MOLAR_MASS / dryMolarMass : 0;
+export function createOceanModel(planet, gasMasses, surfaceWaterMass) {
+	const partitionWater = createWaterPartition(planet, gasMasses, surfaceWaterMass);
 	const planetMass = planet.mass.as(T.units.Mass.kg);
+	return temperature => {
+		const water = partitionWater(temperature);
+		const pressure = water.atmosphere.pressure.as(T.units.Press.Pa);
+		const ocean = calculateOcean(planet, temperature, pressure, water.surfaceWaterMass / planetMass);
+		return { ...ocean, ...water };
+	};
+}
+
+export function createWaterPartition(
+	planet,
+	gasMasses = atmosphere.getGasMasses(planet.atmosphere.composition, planet.atmosphere.mass.as(T.units.Mass.kg)),
+	surfaceWaterMass = planet.surfaceWaterMass,
+) {
+	const { H2O: initialVaporMass = 0, ...dryGasMasses } = gasMasses;
+	const waterBudget = (surfaceWaterMass ?? getSurfaceWaterMass(planet, initialVaporMass)) + initialVaporMass;
+	let dryMass = 0;
+	let dryGasEquivalent = 0;
+	for (const [gas, mass] of Object.entries(dryGasMasses)) {
+		dryMass += mass;
+		dryGasEquivalent += mass * WATER_MOLAR_MASS / atmosphere.getMolarMass(gas);
+	}
+	const pressurePerMass = atmosphere.getPressurePerMass(planet);
 
 	return temperature => {
 		const vaporMass = getWaterVaporMass(temperature, waterBudget, dryMass, dryGasEquivalent, pressurePerMass);
-		const remainingWater = waterBudget - vaporMass;
-		const gasState = atmosphere.getAtmosphereFromGasMasses({ ...dryGasMasses, H2O: vaporMass }, pressurePerMass);
-		const pressure = gasState.pressure.as(T.units.Press.Pa);
-		const ocean = calculateOcean(planet, temperature, pressure, remainingWater / planetMass);
-		return { ...ocean, atmosphere: gasState, surfaceWaterMass: remainingWater };
+		const equilibratedMasses = { ...dryGasMasses, H2O: vaporMass };
+		return {
+			gasMasses: equilibratedMasses,
+			atmosphere: atmosphere.getAtmosphereFromGasMasses(equilibratedMasses, pressurePerMass),
+			surfaceWaterMass: waterBudget - vaporMass,
+		};
 	};
 }
 
@@ -72,7 +87,10 @@ function getWaterVaporMass(temperature, waterBudget, dryMass, dryGasEquivalent, 
 	return Math.min(waterBudget, vaporMass);
 }
 
-function getWaterSaturationPressure(temperature) {
+export function getWaterSaturationPressure(temperature) {
+	if (temperature < 50) return 0;
+	if (temperature >= WATER_CRITICAL_TEMPERATURE) return Infinity;
+
 	if (temperature < WATER_TRIPLE_TEMPERATURE) {
 		// IAPWS R14-08(2011), equation (6), sublimation of ice Ih.
 		// https://iapws.org/technical-guidance/release/MeltSub
