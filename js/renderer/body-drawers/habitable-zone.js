@@ -12,14 +12,20 @@ function getHZGeometry() {
 }
 
 const HZ_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec3 vLocalPos;
 	void main() {
 		vLocalPos = position;
 		gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+		#include <logdepthbuf_vertex>
 	}
 `;
 
 const HZ_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	varying vec3 vLocalPos;
 
 	vec3 hsl2rgb(vec3 c) {
@@ -28,6 +34,7 @@ const HZ_FRAGMENT_SHADER = `
 	}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		float r = length(vLocalPos.xy);
 		float t = (r - 0.2) / 0.8;
 		if (t <= 0.0 || t >= 1.0) discard;

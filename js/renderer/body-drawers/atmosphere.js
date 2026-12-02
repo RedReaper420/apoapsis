@@ -40,6 +40,9 @@ function getAtmGeometry() {
 }
 
 const ATM_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
@@ -53,10 +56,13 @@ const ATM_VERTEX_SHADER = `
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
+		#include <logdepthbuf_vertex>
 	}
 `;
 
 const ATM_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	uniform vec3 uColor;
 	uniform float uAlpha;
 	uniform float uInnerRatio;
@@ -122,6 +128,7 @@ const ATM_FRAGMENT_SHADER = `
 	}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		vec3 normal = normalize(vWorldNormal);
 		vec3 viewDir = normalize(vViewDir);
 		vec3 lp = normalize(vLocalPos);

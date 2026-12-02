@@ -28,6 +28,9 @@ function getCoronaPlaneGeo() {
 }
 
 const STAR_CORE_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
 	varying vec3 vViewDir;
@@ -38,6 +41,7 @@ const STAR_CORE_VERTEX_SHADER = `
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
+		#include <logdepthbuf_vertex>
 	}
 `;
 
@@ -126,6 +130,8 @@ const STAR_CORE_NOISE_GLSL = `
 `;
 
 const STAR_CORE_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	uniform vec3 uColor;
 	uniform float uTime;
 	uniform float uSeed;
@@ -139,6 +145,7 @@ const STAR_CORE_FRAGMENT_SHADER = `
 	${STAR_CORE_NOISE_GLSL}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		vec3 lp = normalize(vLocalPos);
 		float centerFactor = clamp(dot(normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
 		vec3 seedVec = vec3(uSeed * 13.7, uSeed * 29.3, uSeed * 19.1);
@@ -221,14 +228,20 @@ const STAR_CORE_FRAGMENT_SHADER = `
 `;
 
 const CORONA_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec2 vPos;
 	void main() {
 		vPos = position.xy; // [-1, 1]
 		gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+		#include <logdepthbuf_vertex>
 	}
 `;
 
 const CORONA_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	uniform vec3 uColor;
 	uniform float uRotation;
 	uniform float uTime;
@@ -272,6 +285,7 @@ const CORONA_FRAGMENT_SHADER = `
 	}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		float r = length(vPos);
 		if (r > 1.0) discard;
 

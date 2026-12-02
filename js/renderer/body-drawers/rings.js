@@ -51,16 +51,22 @@ export function getMergedRingVisual(rings) {
 }
 
 const RING_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec3 vLocalPos;
 	varying vec3 vRelScenePos;
 	void main() {
 		vLocalPos = position;
 		vRelScenePos = mat3(modelMatrix) * position;
 		gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+		#include <logdepthbuf_vertex>
 	}
 `;
 
 const RING_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	uniform vec3 uBaseColor;
 	uniform float uInnerRadius;
 	uniform float uOuterRadius;
@@ -88,6 +94,7 @@ const RING_FRAGMENT_SHADER = `
 	}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		float r = length(vLocalPos.xy);
 		float t = (r - uInnerRadius) / max(0.0001, uOuterRadius - uInnerRadius);
 		if (t <= 0.0 || t >= 1.0) discard;

@@ -25,6 +25,8 @@ class Renderer {
 			canvas: this.canvas,
 			alpha: true,
 			antialias: true,
+			// Keep depth precision for distant bodies and their thin outer layers.
+			logarithmicDepthBuffer: true,
 			powerPreference: 'high-performance'
 		});
 		this.webgl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));

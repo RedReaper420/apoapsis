@@ -20,6 +20,9 @@ function getPlanetGeometry() {
 }
 
 const PLANET_VERTEX_SHADER = `
+	#include <common>
+	#include <logdepthbuf_pars_vertex>
+
 	varying vec2 vUv;
 	varying vec3 vLocalPos;
 	varying vec3 vWorldNormal;
@@ -40,10 +43,13 @@ const PLANET_VERTEX_SHADER = `
 		vec4 worldPos = modelMatrix * vec4(position, 1.0);
 		vViewDir = normalize(cameraPosition - worldPos.xyz);
 		gl_Position = projectionMatrix * viewMatrix * worldPos;
+		#include <logdepthbuf_vertex>
 	}
 `;
 
 const PLANET_FRAGMENT_SHADER = `
+	#include <logdepthbuf_pars_fragment>
+
 	uniform sampler2D uMap;
 	uniform sampler2D uMaterialMap;
 	uniform vec3 uBaseColor;
@@ -227,6 +233,7 @@ const PLANET_FRAGMENT_SHADER = `
 	}
 
 	void main() {
+		#include <logdepthbuf_fragment>
 		vec3 surfaceColor = uHasMap ? texture2D(uMap, vUv).rgb : uBaseColor;
 		vec4 matSample = uHasMaterialMap ? texture2D(uMaterialMap, vUv) : vec4(0.5, 0.5, 0.5, 0.0);
 
