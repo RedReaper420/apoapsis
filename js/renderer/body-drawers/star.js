@@ -143,73 +143,78 @@ const STAR_CORE_FRAGMENT_SHADER = `
 		float centerFactor = clamp(dot(normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
 		vec3 seedVec = vec3(uSeed * 13.7, uSeed * 29.3, uSeed * 19.1);
 
-		// --- 1. Granular Surface Texture (Supergranulation + Convective Granules) ---
-		float boilTime = uTime * 0.45;
+		// --- 1. Fine Granular Surface Texture (Supergranulation + Convective Granules) ---
+		float boilTime = uTime * 0.85;
 		vec3 warp = vec3(
-			valueNoise3D(lp * 3.5 + seedVec + vec3(0.0, 0.0, boilTime * 0.3)),
-			valueNoise3D(lp * 3.5 + seedVec + vec3(17.1, 9.2, -boilTime * 0.3)),
-			valueNoise3D(lp * 3.5 + seedVec + vec3(8.4, 23.6, boilTime * 0.25))
+			valueNoise3D(lp * 7.0 + seedVec + vec3(0.0, 0.0, boilTime * 0.25)),
+			valueNoise3D(lp * 7.0 + seedVec + vec3(17.1, 9.2, -boilTime * 0.25)),
+			valueNoise3D(lp * 7.0 + seedVec + vec3(8.4, 23.6, boilTime * 0.20))
 		) - 0.5;
 
-		vec3 granCoord = (lp + warp * 0.08) * uGranuleScale + seedVec;
-		vec2 cellFine = cellular3D(granCoord, boilTime * 1.35);
-		float cellCenter = 1.0 - smoothstep(0.0, 0.78, cellFine.x);
-		float cellEdge = smoothstep(0.02, 0.24, cellFine.y - cellFine.x);
-		float fineGranules = cellCenter * 0.55 + cellEdge * 0.45;
+		vec3 granCoord = (lp + warp * 0.03) * uGranuleScale + seedVec;
+		vec2 cellFine = cellular3D(granCoord, boilTime * 1.2);
+		float cellCenter = 1.0 - smoothstep(0.0, 0.75, cellFine.x);
+		float cellEdge = smoothstep(0.02, 0.22, cellFine.y - cellFine.x);
+		float fineGranules = cellCenter * 0.58 + cellEdge * 0.42;
 
-		float superGran = fbm3D(lp * (uGranuleScale * 0.38) + seedVec * 0.7 + vec3(boilTime * 0.12));
-		float granulation = clamp(mix(superGran, fineGranules, 0.65), 0.0, 1.0);
+		float superGran = fbm3D(lp * (uGranuleScale * 0.45) + seedVec * 0.7 + vec3(boilTime * 0.10));
+		float granulation = clamp(mix(superGran, fineGranules, 0.75), 0.0, 1.0);
 
-		// --- 2. Active Regions: Dark Starspots (Umbra / Penumbra) & Bright Faculae ---
+		// --- 2. Compact & Sparse Active Regions: Starspots (Umbra / Penumbra) & Faculae ---
 		float absLat = abs(lp.z);
-		float beltMask = smoothstep(0.92, 0.58, absLat) * (0.65 + 0.35 * smoothstep(0.02, 0.20, absLat));
+		float beltMask = smoothstep(0.86, 0.52, absLat) * (0.55 + 0.45 * smoothstep(0.04, 0.22, absLat));
 
-		float spotTime = uTime * 0.08;
-		vec3 spotWarp = warp * 0.28 + vec3(spotTime, -spotTime * 0.7, spotTime * 0.5);
-		vec3 spotPos = lp * 3.6 + spotWarp + seedVec * 1.3;
+		float spotTime = uTime * 0.06;
+		vec3 spotWarp = warp * 0.14 + vec3(spotTime, -spotTime * 0.7, spotTime * 0.5);
+		vec3 spotPos = lp * 8.2 + spotWarp + seedVec * 1.3;
 
 		float magField = fbm3D(spotPos);
-		float spotDetail = fbm3D(lp * 18.0 + warp * 0.6 + seedVec * 2.1);
-		float spotSignal = (magField + (spotDetail - 0.5) * 0.16) * beltMask;
+		float spotDetail = fbm3D(lp * 32.0 + warp * 0.35 + seedVec * 2.1);
+		float spotSignal = (magField + (spotDetail - 0.5) * 0.12) * beltMask;
 
-		float spotThreshold = mix(0.68, 0.51, uActivity);
-		float penumbra = smoothstep(spotThreshold, spotThreshold + 0.055, spotSignal);
-		float umbra = smoothstep(spotThreshold + 0.055, spotThreshold + 0.105, spotSignal);
+		// Higher thresholds for rarer and smaller starspots
+		float spotThreshold = mix(0.77, 0.65, uActivity);
+		float penumbra = smoothstep(spotThreshold, spotThreshold + 0.045, spotSignal);
+		float umbra = smoothstep(spotThreshold + 0.045, spotThreshold + 0.09, spotSignal);
 
-		float poreField = valueNoise3D(lp * 9.5 + spotWarp * 1.4 + seedVec * 2.7) * beltMask;
-		float poreThreshold = mix(0.84, 0.72, uActivity);
-		float pores = smoothstep(poreThreshold, poreThreshold + 0.05, poreField) * 0.65;
+		float poreField = valueNoise3D(lp * 20.0 + spotWarp * 1.2 + seedVec * 2.7) * beltMask;
+		float poreThreshold = mix(0.89, 0.82, uActivity);
+		float pores = smoothstep(poreThreshold, poreThreshold + 0.04, poreField) * 0.55;
 		penumbra = max(penumbra, pores);
 
-		float plageRing = smoothstep(spotThreshold - 0.095, spotThreshold - 0.01, spotSignal) * (1.0 - penumbra);
-		float faculaeNoise = smoothstep(0.56, 0.78, fbm3D(lp * 7.2 - spotWarp + seedVec * 1.9));
+		// Compact bright faculae surrounding spots and in small magnetic knots
+		float plageRing = smoothstep(spotThreshold - 0.06, spotThreshold - 0.005, spotSignal) * (1.0 - penumbra);
+		float faculaeNoise = smoothstep(0.68, 0.85, fbm3D(lp * 14.0 - spotWarp + seedVec * 1.9));
 		float brightSpots = clamp(
-			plageRing * (0.75 + 0.65 * spotDetail) +
-			faculaeNoise * beltMask * (0.35 + 0.45 * uActivity) * (1.0 - penumbra),
+			plageRing * (0.70 + 0.50 * spotDetail) +
+			faculaeNoise * beltMask * (0.25 + 0.35 * uActivity) * (1.0 - penumbra),
 			0.0, 1.0
 		);
 
-		// --- 3. Base Limb-Darkened Photosphere & Color Composition ---
-		vec3 limbColor = uColor * 0.74;
-		vec3 midColor = min(vec3(1.0), uColor + vec3(55.0 / 255.0));
-		vec3 hotCoreColor = mix(midColor, vec3(1.0), 0.78);
+		// --- 3. True-to-Emission Photosphere Color Composition (Preserving uColor Hue) ---
+		vec3 limbColor = uColor * 0.78;
+		vec3 midColor = uColor;
+		vec3 hotCoreColor = mix(uColor, min(vec3(1.0), uColor * 1.22 + vec3(0.10)), 0.48);
 
-		vec3 baseCol = mix(limbColor, midColor, smoothstep(0.0, 0.62, centerFactor));
-		baseCol = mix(baseCol, hotCoreColor, smoothstep(0.52, 1.0, centerFactor));
+		vec3 baseCol = mix(limbColor, midColor, smoothstep(0.0, 0.58, centerFactor));
+		baseCol = mix(baseCol, hotCoreColor, smoothstep(0.48, 1.0, centerFactor));
 
+		// Granulation preserves the exact stellar color hue
 		float granVisibility = smoothstep(0.04, 0.35, centerFactor);
-		vec3 laneCol = baseCol * vec3(0.76, 0.70, 0.64);
-		vec3 cellTopCol = min(vec3(1.0), baseCol * 1.16 + vec3(0.07));
-		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.48 * granVisibility);
+		vec3 laneCol = baseCol * 0.84;
+		vec3 cellTopCol = min(vec3(1.0), mix(baseCol * 1.12, vec3(1.0), 0.12));
+		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.34 * granVisibility);
 
-		float limbFaculaeBoost = mix(1.35, 0.65, pow(centerFactor, 0.75));
-		vec3 faculaeCol = min(vec3(1.0), mix(midColor, vec3(1.0), 0.85) * 1.15);
-		col = mix(col, faculaeCol, clamp(brightSpots * limbFaculaeBoost * 0.72, 0.0, 0.92));
+		// Bright faculae / light spots (slightly brighter towards the limb, matching emission hue)
+		float limbFaculaeBoost = mix(1.30, 0.65, pow(centerFactor, 0.75));
+		vec3 faculaeCol = min(vec3(1.0), mix(baseCol * 1.20, vec3(1.0), 0.28));
+		col = mix(col, faculaeCol, clamp(brightSpots * limbFaculaeBoost * 0.65, 0.0, 0.85));
 
-		vec3 penumbraCol = uColor * vec3(0.50, 0.36, 0.26) * (0.75 + 0.35 * spotDetail);
-		vec3 umbraCol = uColor * vec3(0.18, 0.11, 0.07);
-		col = mix(col, penumbraCol, penumbra * 0.88);
-		col = mix(col, umbraCol, umbra * 0.94);
+		// Lighter dark starspots preserving the star's color hue (no artificial brown/yellow shift)
+		vec3 penumbraCol = baseCol * (0.73 + 0.08 * spotDetail);
+		vec3 umbraCol = baseCol * 0.52;
+		col = mix(col, penumbraCol, penumbra * 0.76);
+		col = mix(col, umbraCol, umbra * 0.84);
 
 		gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 	}
@@ -312,59 +317,62 @@ const CORONA_FRAGMENT_SHADER = `
 			float hNorm = (r - rCore) / rCore;
 			float limbClip = smoothstep(-0.06, 0.015, hNorm);
 
-			// A. 8 Magnetic Coronal Loop Arches with flowing plasma knots
+			// A. 8 Magnetic Coronal Loop Arches with continuous, jump-free lifecycle
 			for (int i = 0; i < 8; i++) {
 				float fi = float(i);
 				float slotSeed = uSeed * 17.3 + fi * 13.37;
 
-				float cycleSpeed = 0.14 + 0.07 * hash11(slotSeed + 1.1);
-				float cycleTime = uTime * cycleSpeed + hash11(slotSeed + 2.3) * 10.0;
-				float cycleIdx = floor(cycleTime);
-				float phase = fract(cycleTime);
+				// Smooth, continuous oscillation of loop visibility & height (no floor/fract jumps)
+				float cycleFreq = 0.32 + 0.14 * hash11(slotSeed + 1.1);
+				float cyclePhase = uTime * cycleFreq + hash11(slotSeed + 2.3) * TAU;
+				float wave = 0.5 + 0.5 * sin(cyclePhase);
+				float lifeEnv = smoothstep(0.18, 0.88, wave);
 
-				float instanceSeed = slotSeed + cycleIdx * 7.13;
-				float lifeEnv = smoothstep(0.05, 0.28, phase) * (1.0 - smoothstep(0.68, 0.98, phase));
+				if (lifeEnv > 0.001) {
+					// Smoothly anchored angle with gentle magnetic drift
+					float drift = 0.07 * sin(uTime * 0.12 + fi * 1.9 + uSeed);
+					float baseAngle = (fi / 8.0) * TAU + (hash11(slotSeed) - 0.5) * 0.55 + drift;
+					float dA = wrapAngle(angle - baseAngle);
 
-				float baseAngle = (fi / 8.0) * TAU + (hash11(instanceSeed) - 0.5) * 0.65;
-				float dA = wrapAngle(angle - baseAngle);
+					float halfSpan = mix(0.11, 0.24, hash11(slotSeed + 3.7));
+					if (abs(dA) < halfSpan * 1.35) {
+						float growth = 0.50 + 0.50 * lifeEnv;
+						float maxArchH = mix(0.15, 0.48, hash11(slotSeed + 5.1)) * (0.75 + 0.45 * uActivity) * growth;
 
-				float halfSpan = mix(0.12, 0.26, hash11(instanceSeed + 3.7));
-				if (abs(dA) < halfSpan * 1.35) {
-					float growth = 0.45 + 0.65 * sin(phase * PI * 0.85);
-					float maxArchH = mix(0.16, 0.52, hash11(instanceSeed + 5.1)) * (0.75 + 0.45 * uActivity) * growth;
+						float skew = (hash11(slotSeed + 6.4) - 0.5) * 0.32;
+						float uA = clamp((dA / halfSpan) + skew * max(0.0, hNorm), -1.3, 1.3);
+						float archCurve = max(0.0, 1.0 - uA * uA);
 
-					float skew = (hash11(instanceSeed + 6.4) - 0.5) * 0.35;
-					float uA = clamp((dA / halfSpan) + skew * max(0.0, hNorm), -1.3, 1.3);
-					float archCurve = max(0.0, 1.0 - uA * uA);
+						float archH1 = maxArchH * pow(archCurve, 0.82);
+						float archH2 = maxArchH * 0.72 * pow(max(0.0, 1.0 - (uA * 1.12) * (uA * 1.12)), 0.85);
 
-					float archH1 = maxArchH * pow(archCurve, 0.82);
-					float archH2 = maxArchH * 0.72 * pow(max(0.0, 1.0 - (uA * 1.12) * (uA * 1.12)), 0.85);
+						float tubeWidth1 = mix(0.020, 0.038, archCurve);
+						float tubeWidth2 = tubeWidth1 * 0.85;
 
-					float tubeWidth1 = mix(0.022, 0.042, archCurve);
-					float tubeWidth2 = tubeWidth1 * 0.85;
+						float strand1 = exp(-pow((hNorm - archH1) / tubeWidth1, 2.0));
+						float strand2 = exp(-pow((hNorm - archH2) / tubeWidth2, 2.0)) * 0.65;
 
-					float strand1 = exp(-pow((hNorm - archH1) / tubeWidth1, 2.0));
-					float strand2 = exp(-pow((hNorm - archH2) / tubeWidth2, 2.0)) * 0.65;
+						float flowDir = (hash11(slotSeed + 8.9) > 0.5) ? 1.0 : -1.0;
+						float plasmaFlow1 = 0.64 + 0.36 * sin(uA * 7.5 - uTime * 2.6 * flowDir + fi * 2.1);
+						float plasmaFlow2 = 0.62 + 0.38 * sin(uA * 11.0 + uTime * 2.0 * flowDir);
 
-					float flowDir = (hash11(instanceSeed + 8.9) > 0.5) ? 1.0 : -1.0;
-					float plasmaFlow1 = 0.62 + 0.38 * sin(uA * 7.5 - uTime * 3.8 * flowDir + fi * 2.1);
-					float plasmaFlow2 = 0.60 + 0.40 * sin(uA * 11.0 + uTime * 2.9 * flowDir);
+						float footMask = smoothstep(-0.04, 0.02, hNorm);
+						float archVal = (strand1 * plasmaFlow1 + strand2 * plasmaFlow2) * lifeEnv * footMask;
 
-					float footMask = smoothstep(-0.04, 0.02, hNorm);
-					float archVal = (strand1 * plasmaFlow1 + strand2 * plasmaFlow2) * lifeEnv * footMask;
-
-					prominenceAlpha += archVal * 0.62;
-					loopCoreBoost += strand1 * plasmaFlow1 * lifeEnv * footMask * 0.45;
+						prominenceAlpha += archVal * 0.62;
+						loopCoreBoost += strand1 * plasmaFlow1 * lifeEnv * footMask * 0.45;
+					}
 				}
 			}
 
-			// B. Continuous Chromospheric Spicules & Eruptive Flame Plumes
+			// B. Seamless Chromospheric Spicules & Eruptive Flame Plumes (sampled on unit circle to avoid atan seam)
 			if (hNorm >= -0.04 && hNorm < 0.85) {
 				float spiculeEnv = smoothstep(-0.04, 0.01, hNorm) * exp(-max(0.0, hNorm) * 4.5);
-				float swirlAngle = angle + sin(angle * 3.0 + uTime * 0.6 + uSeed) * hNorm * 0.45;
-				vec2 polarCoord = vec2(swirlAngle * 5.5, hNorm * 4.2 - uTime * 0.85 + uSeed * 11.0);
-				float nPlume = noise2D(polarCoord) * 0.65 + noise2D(polarCoord * 2.3 + vec2(3.7, -uTime * 0.6)) * 0.35;
-				float plumeMask = smoothstep(0.52, 0.86, nPlume);
+				float swirlAngle = angle + sin(angle * 3.0 + uTime * 0.45 + uSeed) * hNorm * 0.40;
+				vec2 circleDir = vec2(cos(swirlAngle), sin(swirlAngle));
+				vec2 plumeCoord = circleDir * 4.8 + vec2(hNorm * 3.8 - uTime * 0.65, uSeed * 11.0 + hNorm * 2.1);
+				float nPlume = noise2D(plumeCoord) * 0.65 + noise2D(plumeCoord * 2.2 + vec2(3.7, -uTime * 0.45)) * 0.35;
+				float plumeMask = smoothstep(0.53, 0.86, nPlume);
 				float plumeIntensity = plumeMask * spiculeEnv * (0.45 + 0.40 * uActivity);
 
 				prominenceAlpha += plumeIntensity * 0.55;
@@ -376,7 +384,8 @@ const CORONA_FRAGMENT_SHADER = `
 		}
 
 		float totalAlpha = clamp(glowAlpha + rayAlpha + prominenceAlpha, 0.0, 1.0);
-		vec3 finalColor = mix(uColor, vec3(1.0, 0.96, 0.88), clamp(loopCoreBoost, 0.0, 0.85));
+		vec3 hotLoopColor = min(vec3(1.0), mix(uColor * 1.25, vec3(1.0), 0.35));
+		vec3 finalColor = mix(uColor, hotLoopColor, clamp(loopCoreBoost, 0.0, 0.85));
 		gl_FragColor = vec4(finalColor, totalAlpha);
 	}
 `;
@@ -404,9 +413,8 @@ export default function drawStar(simTime = 0) {
 		const seed = Math.abs(Math.sin(rawSeed) * 43758.5453) % 100.0;
 
 		const tempK = this.temperature?.as(T.units.Temp.K) ?? 5778;
-		// Cooler convective stars (M, K, G) have larger granulation cells and stronger spot activity;
-		// hotter stars (F, A, B, O) have finer photospheric cells and calmer spot coverage.
-		const granuleScale = utils.clamp(12.0 + (tempK - 3000) * (14.0 / 12000), 11.0, 26.0);
+		// Fine granulation scale across stellar types
+		const granuleScale = utils.clamp(34.0 + (tempK - 3000) * (30.0 / 12000), 32.0, 64.0);
 		const tempActivity = 1.0 - utils.clamp((tempK - 3200) / 9500, 0.0, 0.85);
 		const rotDays = Math.max(0.1, this.rotationPeriod?.as(T.units.Time.d) ?? 25);
 		const rotActivity = utils.clamp(15.0 / (rotDays + 8.0), 0.15, 1.0);
@@ -467,16 +475,13 @@ export default function drawStar(simTime = 0) {
 	b3d.coronaMesh.quaternion.copy(rend.cameraController.activeCamera.quaternion);
 
 	const rotPeriodSec = Math.max(1, this.rotationPeriod.as(T.units.Time.s));
-	const rotationSpeed = -(2 * Math.PI / rotPeriodSec);
-	const realTimeSec = performance.now() / 1000;
-	const rotation = rend.setting_trueStarsRotation
-		? simTime * rotationSpeed
-		: -realTimeSec * 0.1;
+	const trueRotationSpeed = -(2 * Math.PI / rotPeriodSec);
+	// Fixed reference period (25 days in simulation time) when realistic rotation speed is toggled off
+	const fallbackRotationSpeed = -(2 * Math.PI / (25 * 86400));
+	const rotation = simTime * (rend.setting_trueStarsRotation ? trueRotationSpeed : fallbackRotationSpeed);
 
-	// Continuous animation time for surface granulation boiling, plasma loop flow and prominences
-	const animTime = rend.setting_trueStarsRotation && !rend.pause
-		? realTimeSec + (simTime / rotPeriodSec) * 2.5
-		: realTimeSec;
+	// Simulation-driven animation timer (wrapped to preserve float32 precision over long simulations)
+	const animTime = (-rotation * 3.0) % 100000.0;
 
 	const spinAngle = -(rotation % (Math.PI * 2));
 	getBodyTiltQuaternion(this, _qTilt);
