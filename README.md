@@ -1,6 +1,6 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.2.1-crimson.svg)](https://github.com/RedReaper420/apoapsis/releases)
+[![Version](https://img.shields.io/badge/Version-1.3.0-crimson.svg)](https://github.com/RedReaper420/apoapsis/releases)
 [![Live Demo](https://img.shields.io/badge/Demo-Online-brightgreen.svg)](https://redreaper420.github.io/apoapsis/)
 [![GitHub Wiki](https://img.shields.io/badge/Wiki-Documentation-181717)](https://github.com/RedReaper420/apoapsis/wiki)
 
@@ -16,7 +16,7 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 ## Screenshots
 
-<details open><summary>Open/Close</summary>
+<details><summary>Old 2D release (v1.2.2) screenshots</summary>
 <p>
 
 |<img alt="Screenshot - UI" src="https://github.com/user-attachments/assets/6620398b-f32b-4d80-a96e-03c6c852d37e" />|<img alt="Screenshot - Rocky planet w/ magnetic field and its moon, illuminated from two sides" src="https://github.com/user-attachments/assets/4bc21ac6-1b96-4129-8392-78d4e842bd2b" />|
