@@ -384,6 +384,9 @@ class MagnetManager {
 
 		// Distance from the star
 		this.distance_AU = this.planet.genData.sma_norm * Math.sqrt(this.planet.genData.parentStar.luminosity);
+
+		// Individual planetary dynamo efficiency factor (sampled once per planet instead of every evolution time step)
+		this.dynamoScatter = utils.randomRangeGaussian(0.8, 1.2);
 	}
 
 	setMagneticField(t) {
@@ -436,7 +439,7 @@ class MagnetManager {
 		b_core *= 1 + 1 / (0.2 * rotationPeriod_h);
 
 		// Magnetic field scaled at planet's surface level
-		const b_surf = b_core * Math.pow(this.r_core / this.radius_m, 3) * utils.randomRangeGaussian(0.8, 1.2);
+		const b_surf = b_core * Math.pow(this.r_core / this.radius_m, 3) * this.dynamoScatter;
 
 		return b_surf; // T
 	}

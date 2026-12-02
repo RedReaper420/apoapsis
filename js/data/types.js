@@ -600,8 +600,10 @@ export class BinaryPlanet extends Binary {
 		
 		/** @type {GenData} */
 		this.genData = {
+			seed: this.primary.genData.seed ? `${this.primary.genData.seed}:binary` : undefined,
 			impacts: this.primary.genData.impacts,
 			sma_init: this.primary.genData.sma_init,
+			sma_init_norm: this.primary.genData.sma_init_norm,
 			parentStar: this.primary.genData.parentStar,
 		};
 

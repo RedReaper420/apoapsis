@@ -12,11 +12,13 @@ import * as nameGen from "./name-gen.js";
  * @param {T.GeneratorSettings} settings - Generation settings configuration.
  * @param {T.Star|T.BinaryStar|null} constraint - Optional star instance to inherit baseline parameters from.
  * @param {number} constraintMassMult  - *[default: 1.0]* Mass modifier factor used to prevent sub-threshold star system generation (see `star-system-gen.js` -> `generateStarFormation()`).
+ * @param {string} [genId='star:primary:A'] - Stable hierarchical identifier for deterministic sub-seeding.
  * 
  * @returns {T.Star} An instantiated and fully calculated Star object.
  */
-export function generateStar(settings, constraint = null, constraintMassMult = 1.0) {
+export function generateStar(settings, constraint = null, constraintMassMult = 1.0, genId = 'star:primary:A') {
 	const star = new T.Star();
+	star.genId = genId;
 
 	// --- 1. Mass Generation ---
 	let mass_min = settings.star_mass_min;
@@ -25,26 +27,28 @@ export function generateStar(settings, constraint = null, constraintMassMult = 1
 		mass_min = Math.max(consts.PHY_STAR_MASS_MIN, constraint.mass.value * 0.1 * constraintMassMult);
 		mass_max = Math.max(consts.PHY_STAR_MASS_MIN, constraint.mass.value * 0.9 * constraintMassMult);
 	}
-	star.mass = settings.star_mass_use_imf
-		? sampleIMF(mass_min, mass_max)
-		: new T.Value(prng.range(mass_min, mass_max), T.units.Mass.M_Sun);
+	star.mass = prng.scope('mass', () =>
+		settings.star_mass_use_imf
+			? sampleIMF(mass_min, mass_max)
+			: new T.Value(prng.range(mass_min, mass_max), T.units.Mass.M_Sun)
+	);
 	
 	// --- 2. Metallicity Generation ([Fe/H]) ---
-	let metallicity = 0;
-	if (constraint === null) {
-		metallicity = settings.star_metallicity_use_gaussian
-		? sampleMetallicity(
-			settings.star_metallicity_mean,
-			settings.star_metallicity_std,
-			settings.star_metallicity_min,
-			settings.star_metallicity_max)
-		: prng.range(settings.star_metallicity_min, settings.star_metallicity_max);
-	}
-	else {
-		metallicity = utils.clamp(constraint.metallicity * prng.range(0.9, 1.1), 
-			consts.PHY_STAR_METALLICITY_MIN, consts.PHY_STAR_METALLICITY_MAX);
-		star.metallicity = metallicity;
-	}
+	const metallicity = prng.scope('metallicity', () => {
+		if (constraint === null) {
+			return settings.star_metallicity_use_gaussian
+				? sampleMetallicity(
+					settings.star_metallicity_mean,
+					settings.star_metallicity_std,
+					settings.star_metallicity_min,
+					settings.star_metallicity_max)
+				: prng.range(settings.star_metallicity_min, settings.star_metallicity_max);
+		}
+		else {
+			return utils.clamp(constraint.metallicity * prng.range(0.9, 1.1), 
+				consts.PHY_STAR_METALLICITY_MIN, consts.PHY_STAR_METALLICITY_MAX);
+		}
+	});
 	star.metallicity = metallicity;
 
 	// --- 3. Physical Parameters & Metallicity Effects ---
@@ -58,8 +62,10 @@ export function generateStar(settings, constraint = null, constraintMassMult = 1
 	// Apply natural scatter (variability simulation)
 	const luminosityScatter = 0.04 + 0.05 * Math.abs(metallicity); // Extreme metal content causes higher instability
 	const radiusScatter = 0.02 + 0.01 * Math.abs(metallicity);
-	luminosity *= Math.pow(10, utils.gaussianRandom(0, luminosityScatter));
-	radius.value *= Math.exp(utils.gaussianRandom(0, radiusScatter));
+	prng.scope('scatter', () => {
+		luminosity *= Math.pow(10, utils.gaussianRandom(0, luminosityScatter));
+		radius.value *= Math.exp(utils.gaussianRandom(0, radiusScatter));
+	});
 
 	// --- 4. Secondary Derived Calculations ---
 	star.luminosity = luminosity;
@@ -77,27 +83,31 @@ export function generateStar(settings, constraint = null, constraintMassMult = 1
 
 	// Rotational period & axis
 	const preliminaryAge = getLifespan(star.mass, star.luminosity, star.radius, new T.Value(28, T.units.Time.d));
-	star.rotationPeriod = getRotation(star.radius, star.mass, preliminaryAge);
-	star.axialTilt = Math.abs(utils.gaussianRandom(0, 3.5)) * (Math.PI / 180);
-	star.axialTiltAzimuth = 2 * Math.PI * prng();
-	star.rotationAxis = utils.calculateRotationAxis(star.axialTilt, star.axialTiltAzimuth);
+	prng.scope('rotation', () => {
+		star.rotationPeriod = getRotation(star.radius, star.mass, preliminaryAge);
+		star.axialTilt = Math.abs(utils.gaussianRandom(0, 3.5)) * (Math.PI / 180);
+		star.axialTiltAzimuth = 2 * Math.PI * prng();
+		star.rotationAxis = utils.calculateRotationAxis(star.axialTilt, star.axialTiltAzimuth);
+	});
 	
 	// --- 5. Lifespan & Age Progression ---
 	star.lifespan = getLifespan(star.mass, star.luminosity, star.radius, star.rotationPeriod);
 	if (constraint === null) {
-		const randomAgeFraction = prng.range(0.2, 0.6);
-		const fractionAge_Gy = star.lifespan.as(T.units.Time.Gy) * randomAgeFraction;
-		
-		const flatAge_Gy = settings.star_age_unbound ? Infinity : prng.range(1.0, 10.0);
+		prng.scope('age', () => {
+			const randomAgeFraction = prng.range(0.2, 0.6);
+			const fractionAge_Gy = star.lifespan.as(T.units.Time.Gy) * randomAgeFraction;
+			
+			const flatAge_Gy = settings.star_age_unbound ? Infinity : prng.range(1.0, 10.0);
 
-		star.age = new T.Value(Math.min(fractionAge_Gy, flatAge_Gy), T.units.Time.Gy);
+			star.age = new T.Value(Math.min(fractionAge_Gy, flatAge_Gy), T.units.Time.Gy);
+		});
 	} else {
 		star.age = constraint.age;
 	}
 
 
 	// --- 6. Identity ---
-	star.name = nameGen.generate();
+	star.name = prng.scope('name', () => nameGen.generate());
 
 	return star;
 }

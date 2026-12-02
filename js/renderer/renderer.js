@@ -285,14 +285,19 @@ class Renderer {
 
 			let surfaceMap = null;
 			if (body instanceof T.Planet) {
+				const planetMapSeed = body.genData?.seed || body.name;
 				surfaceMap = (body.type === T.planetTypes.Terrestrial)
 					? generateSphericalPlanetMap(
 						body.oceanColor || '#00000000',
 						body.color,
 						Number(body.oceanCoverVisual || 0),
-						body.ocean || 'Dry'
+						body.ocean || 'Dry',
+						1.8,
+						256,
+						128,
+						planetMapSeed
 					)
-					: generateGiantBandMap(body.color, body.type);
+					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
 			}
 
 			Object.defineProperty(body, 'sim', {

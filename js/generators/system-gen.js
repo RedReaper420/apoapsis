@@ -50,11 +50,14 @@ class SystemGenerator {
 		const stars = []; // Single stars and binary stars list
 
 		// Generating the primary single/binary star
-		starSystemGen.generateStarFormation(this.system, null, stars);
+		starSystemGen.generateStarFormation(this.system, null, stars, 'star:primary');
 
 		// Generating the secondary single/binary star on a wide orbit
-		if (starSystemGen.decideStarBinary(this.settings.star_binary_chance))
-			starSystemGen.generateStarFormation(this.system, this.system.bodies[0], stars);
+		const hasWideBinary = prng.scope('star:wide-binary-decision', () =>
+			starSystemGen.decideStarBinary(this.settings.star_binary_chance)
+		);
+		if (hasWideBinary)
+			starSystemGen.generateStarFormation(this.system, this.system.bodies[0], stars, 'star:secondary');
 
 		// Planets generation around single stars and binaries
 		stars.forEach(star => {
@@ -105,6 +108,8 @@ class SystemGenerator {
 			}); 
 		});
 
+		const getBodySeed = (body) => body?.genData?.seed || body?.genId || body?.name || 'body';
+
 		// Performing stage 3 generation for all planetary bodies
 		const finishGeneration = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
 			// Generation order "Binary components -> Children" is deliberate.
@@ -117,11 +122,14 @@ class SystemGenerator {
 			}
 
 			// ---
+			const bodySeed = getBodySeed(body);
 
 			body.orbit.a = body.sma.as(T.units.Dist.m);
 			body.orbit.calculateMeanMotion(body);
-			body.orbit.w = 2 * Math.PI * prng();
-			body.orbit.M0 = 2 * Math.PI * prng();
+			prng.scope([bodySeed, 'orbit-angles'], () => {
+				body.orbit.w = 2 * Math.PI * prng();
+				body.orbit.M0 = 2 * Math.PI * prng();
+			});
 			
 			if (body instanceof T.Planet) {
 				planetGen.planetGeneration_Stage3(this.settings, body);
@@ -132,7 +140,9 @@ class SystemGenerator {
 			}
 
 			if ((body instanceof T.Star) || (body instanceof T.BinaryStar)) {
-				planetGen.setEccentricity(body);
+				prng.scope([bodySeed, 'eccentricity'], () => {
+					planetGen.setEccentricity(body);
+				});
 			}
 
 			body.orbit.e = body.eccentricity;
@@ -158,7 +168,7 @@ class SystemGenerator {
 
 				// Setting some random eccentricity for binary star components
 				if (body instanceof T.BinaryStar) {
-					const rand_e = 0.15 * prng();
+					const rand_e = prng.scope([bodySeed, 'binary-eccentricity'], () => 0.15 * prng());
 
 					primary.orbit.e = rand_e;
 					primary.eccentricity = rand_e;
@@ -228,44 +238,48 @@ class SystemGenerator {
 		// Assigning 3D orbital orientation (inclination & longitude of ascending node)
 		// after all physical generation passes so seed determinism of physical properties is preserved.
 		const assign3DOrbitalElements = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
+			const bodySeed = getBodySeed(body);
+
 			if (body.parentBody !== null) {
 				const isBinaryComponent = (body.parentBody instanceof T.Binary) &&
 					(body.parentBody.primary === body || body.parentBody.secondary === body);
 
 				if (!isBinaryComponent) {
-					body.orbit.Omega = 2 * Math.PI * prng();
+					prng.scope([bodySeed, 'orbit3d'], () => {
+						body.orbit.Omega = 2 * Math.PI * prng();
 
-					let incDeg = 0;
-					if (body instanceof T.Star || body instanceof T.BinaryStar) {
-						// Wide stellar companions can have noticeable mutual inclinations
-						incDeg = Math.abs(utils.gaussianRandom(0, 8.0)) + 2.0 * prng();
-					}
-					else if (body instanceof T.Planet) {
-						if (body.genData?.isMoon) {
-							if (body.genData.retrograde) {
-								// Captured retrograde moons have higher inclinations (relative to 180 deg)
-								incDeg = 180 - (Math.abs(utils.gaussianRandom(12, 10)) + 2.0 * prng());
+						let incDeg = 0;
+						if (body instanceof T.Star || body instanceof T.BinaryStar) {
+							// Wide stellar companions can have noticeable mutual inclinations
+							incDeg = Math.abs(utils.gaussianRandom(0, 8.0)) + 2.0 * prng();
+						}
+						else if (body instanceof T.Planet) {
+							if (body.genData?.isMoon) {
+								if (body.genData.retrograde) {
+									// Captured retrograde moons have higher inclinations (relative to 180 deg)
+									incDeg = 180 - (Math.abs(utils.gaussianRandom(12, 10)) + 2.0 * prng());
+								}
+								else {
+									incDeg = Math.abs(utils.gaussianRandom(0, 1.2)) + 0.1 * prng();
+								}
 							}
 							else {
-								incDeg = Math.abs(utils.gaussianRandom(0, 1.2)) + 0.1 * prng();
+								// Planets around stars: small mutual inclination, boosted by eccentricity and impacts
+								const impactBoost = (body.genData?.impacts ?? 0) * 1.2;
+								const eccBoost = (body.orbit.e ?? 0) * 15.0;
+								incDeg = Math.abs(utils.gaussianRandom(0, 1.5 + impactBoost + eccBoost)) + 0.15 * prng();
+								if (body.genData?.retrograde) {
+									incDeg = 180 - incDeg;
+								}
 							}
 						}
-						else {
-							// Planets around stars: small mutual inclination, boosted by eccentricity and impacts
-							const impactBoost = (body.genData?.impacts ?? 0) * 1.2;
-							const eccBoost = (body.orbit.e ?? 0) * 15.0;
-							incDeg = Math.abs(utils.gaussianRandom(0, 1.5 + impactBoost + eccBoost)) + 0.15 * prng();
-							if (body.genData?.retrograde) {
-								incDeg = 180 - incDeg;
-							}
+						else if (body instanceof T.BinaryPlanet) {
+							const eccBoost = (body.orbit.e ?? 0) * 12.0;
+							incDeg = Math.abs(utils.gaussianRandom(0, 1.8 + eccBoost)) + 0.2 * prng();
 						}
-					}
-					else if (body instanceof T.BinaryPlanet) {
-						const eccBoost = (body.orbit.e ?? 0) * 12.0;
-						incDeg = Math.abs(utils.gaussianRandom(0, 1.8 + eccBoost)) + 0.2 * prng();
-					}
 
-					body.orbit.i = incDeg * (Math.PI / 180);
+						body.orbit.i = incDeg * (Math.PI / 180);
+					});
 				}
 			}
 
@@ -277,16 +291,18 @@ class SystemGenerator {
 			);
 
 			if (body instanceof T.Binary) {
-				const binOmega = 2 * Math.PI * prng();
-				const binIncDeg = (body instanceof T.BinaryStar)
-					? Math.abs(utils.gaussianRandom(0, 3.5))
-					: Math.abs(utils.gaussianRandom(0, 2.0));
-				const binInc = binIncDeg * (Math.PI / 180);
+				prng.scope([bodySeed, 'binary-orbit3d'], () => {
+					const binOmega = 2 * Math.PI * prng();
+					const binIncDeg = (body instanceof T.BinaryStar)
+						? Math.abs(utils.gaussianRandom(0, 3.5))
+						: Math.abs(utils.gaussianRandom(0, 2.0));
+					const binInc = binIncDeg * (Math.PI / 180);
 
-				body.primary.orbit.Omega = binOmega;
-				body.secondary.orbit.Omega = binOmega;
-				body.primary.orbit.i = binInc;
-				body.secondary.orbit.i = binInc;
+					body.primary.orbit.Omega = binOmega;
+					body.secondary.orbit.Omega = binOmega;
+					body.primary.orbit.i = binInc;
+					body.secondary.orbit.i = binInc;
+				});
 
 				assign3DOrbitalElements(body.primary);
 				assign3DOrbitalElements(body.secondary);

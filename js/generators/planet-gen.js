@@ -29,13 +29,16 @@ import { temperatureToColor } from "./star-gen.js";
  * @returns {T.Planet}
  */
 export function generatePlanet(settings, parentBody, sma, genData, profile = undefined) {
-	const planet = new T.Planet(parentBody, nameGen.generate());
+	const bodySeed = genData.seed || prng.sub('planet');
+	const planetName = prng.scope([bodySeed, 'name'], () => nameGen.generate());
+	const planet = new T.Planet(parentBody, planetName);
 	planet.sma = sma;
 
 	if (genData.isMoon === false) {
 		// ====== PLANET GENERATION ======
 		
 		planet.genData = {
+			seed: bodySeed,
 			isMoon: genData.isMoon,
 			sma_init: genData.sma_init,
 			sma_min: genData.sma_min,
@@ -50,8 +53,8 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 
 		planet.age = planet.genData.parentStar.age;
 
-		planet.core = generatePlanetCore(planet, profile);
-		planet.envelope = giants.makeGasGiant(planet);
+		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet, profile));
+		planet.envelope = prng.scope([bodySeed, 'envelope'], () => giants.makeGasGiant(planet));
 		
 		planet.mass = new T.Value(
 			planet.core.mass.as(T.units.Mass.M_Earth) + 
@@ -84,6 +87,7 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 		}
 
 		planet.genData = {
+			seed: bodySeed,
 			isMoon: true,
 			impacts: 0,
 			mass: genData.mass,
@@ -97,9 +101,9 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 
 		planet.age = planet.genData.parentStar.age;
 		
-		planet.core = generatePlanetCore(planet);
+		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet));
 		planet.envelope = planet.genData.moonType === T.moonTypes.Binary
-			? giants.makeGasGiant(planet) // Binary component could be converted into a giant planet
+			? prng.scope([bodySeed, 'envelope'], () => giants.makeGasGiant(planet)) // Binary component could be converted into a giant planet
 			: new T.Envelope(); // Other moon types are never giant planets
 		
 		planet.mass = new T.Value(
@@ -122,38 +126,46 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
  * @param {T.Planet} planet 
  */
 export function planetGeneration_Stage2(planet) {
-	if (planet.genData.isMoon === false) {
-		// Updating normalized SMA after migration
-		planet.genData.sma_norm = planet.sma.as(T.units.Dist.AU) / Math.sqrt(planet.parentBody.luminosity);
+	const bodySeed = planet.genData?.seed || 'planet';
 
-		// Recalculating planet's radius and density after giant impacts (merges)
-		if (planet.genData.impacts > 0) 
-			setPlanetRadius(planet);
-	}
-	
-	planet.g = calculateGravitationalAcceleration(planet);
-	planet.v_esc = calculateEscapeVelocity(planet);
+	prng.scope([bodySeed, 'stage2'], () => {
+		if (planet.genData.isMoon === false) {
+			// Updating normalized SMA after migration
+			planet.genData.sma_norm = planet.sma.as(T.units.Dist.AU) / Math.sqrt(planet.parentBody.luminosity);
 
-	setEccentricity(planet);
-	// Increasing eccentricity for retrograde moons
-	if (planet.genData.isMoon) {
-		if (planet.genData.retrograde) {
-			// 0.05 * 10 = 0.5. Higher ecc. values are dampened, e.g. 0.1 -> (0.05 + 0.05^1.5) * 10 = 0.61
-			const e_threshold = 0.05; 
-			const e_dampened = Math.min(planet.eccentricity, e_threshold) + Math.pow(Math.max(0, planet.eccentricity - e_threshold), 1.5);
-
-			planet.eccentricity = e_dampened * prng.range(5, 10);
+			// Recalculating planet's radius and density after giant impacts (merges)
+			if (planet.genData.impacts > 0) 
+				setPlanetRadius(planet);
 		}
-	}
+		
+		planet.g = calculateGravitationalAcceleration(planet);
+		planet.v_esc = calculateEscapeVelocity(planet);
 
-	setInitialRotation(planet);
+		prng.scope('eccentricity', () => {
+			setEccentricity(planet);
+			// Increasing eccentricity for retrograde moons
+			if (planet.genData.isMoon) {
+				if (planet.genData.retrograde) {
+					// 0.05 * 10 = 0.5. Higher ecc. values are dampened, e.g. 0.1 -> (0.05 + 0.05^1.5) * 10 = 0.61
+					const e_threshold = 0.05; 
+					const e_dampened = Math.min(planet.eccentricity, e_threshold) + Math.pow(Math.max(0, planet.eccentricity - e_threshold), 1.5);
 
-	planet.temperature_bb = calculateBlackBodyTemperature(planet);
-	planet.F_tidal = calculateTotalTidalHeating(planet);
-	planet.albedo = assumeAlbedo(planet);
-	planet.temperature_eq = calculateEquilibriumTemperature(planet);
+					planet.eccentricity = e_dampened * prng.range(5, 10);
+				}
+			}
+		});
 
-	planet.mountainHeight = terrestrial.calculateMountainHeight(planet);
+		prng.scope('rotation', () => {
+			setInitialRotation(planet);
+		});
+
+		planet.temperature_bb = calculateBlackBodyTemperature(planet);
+		planet.F_tidal = calculateTotalTidalHeating(planet);
+		planet.albedo = assumeAlbedo(planet);
+		planet.temperature_eq = calculateEquilibriumTemperature(planet);
+
+		planet.mountainHeight = terrestrial.calculateMountainHeight(planet);
+	});
 }
 
 /**
@@ -161,78 +173,90 @@ export function planetGeneration_Stage2(planet) {
  * @param {T.Planet} planet 
  */
 export function planetGeneration_Stage3(settings, planet) {
-	// Simplified tidal braking caused by the planet's nearest moon.
-	// Moon arrays are not guaranteed to be sorted by semi-major axis.
-	if (planet.bodies.length > 0) {
-		const nearestMoon = planet.bodies.reduce((a, b) =>
-			a.sma.as(T.units.Dist.m) <= b.sma.as(T.units.Dist.m) ? a : b
-		);
-		const m_p = planet.mass.as(T.units.Mass.kg);
-		const m_m = nearestMoon.mass.as(T.units.Mass.kg);
-		const massComponent = (m_m / m_p) * Math.min(m_p, m_m);
+	const bodySeed = planet.genData?.seed || 'planet';
 
-		const a = nearestMoon.sma.as(T.units.Dist.m);
-		const t = Math.log(planet.age.as(T.units.Time.s));
-		
-		const tidalForceFactor = Math.pow(massComponent / (a ** 3) * t, 1/3);
-		
-		planet.rotationPeriod.value *= 1 + tidalForceFactor;
-	}
+	prng.scope([bodySeed, 'stage3'], () => {
+		// Simplified tidal braking caused by the planet's nearest moon.
+		// Moon arrays are not guaranteed to be sorted by semi-major axis.
+		if (planet.bodies.length > 0) {
+			const nearestMoon = planet.bodies.reduce((a, b) =>
+				a.sma.as(T.units.Dist.m) <= b.sma.as(T.units.Dist.m) ? a : b
+			);
+			const m_p = planet.mass.as(T.units.Mass.kg);
+			const m_m = nearestMoon.mass.as(T.units.Mass.kg);
+			const massComponent = (m_m / m_p) * Math.min(m_p, m_m);
 
-	if (planet.type === T.planetTypes.Terrestrial) {
-		const T_eq = planet.temperature_eq.as(T.units.Temp.K);
-		const F_tidal = planet.F_tidal.total;
+			const a = nearestMoon.sma.as(T.units.Dist.m);
+			const t = Math.log(planet.age.as(T.units.Time.s));
+			
+			const tidalForceFactor = Math.pow(massComponent / (a ** 3) * t, 1/3);
+			
+			planet.rotationPeriod.value *= 1 + tidalForceFactor;
+		}
 
-		const T_eff = Math.pow( (T_eq ** 4) + (F_tidal / consts.PHY_SIGMA) , 1/4);
-		planet.temperature_eff = new T.Value(T_eff, T.units.Temp.K);
-	}
-	else {
-		planet.temperature_eff = new T.Value(planet.temperature.value, planet.temperature.unit);
-	}
+		if (planet.type === T.planetTypes.Terrestrial) {
+			const T_eq = planet.temperature_eq.as(T.units.Temp.K);
+			const F_tidal = planet.F_tidal.total;
 
-	generateAtmosphere(planet);
+			const T_eff = Math.pow( (T_eq ** 4) + (F_tidal / consts.PHY_SIGMA) , 1/4);
+			planet.temperature_eff = new T.Value(T_eff, T.units.Temp.K);
+		}
+		else {
+			planet.temperature_eff = new T.Value(planet.temperature.value, planet.temperature.unit);
+		}
 
-	planet.planetEvolution = new planetEvolutionSim.PlanetEvolution(settings, planet);
-	planet.planetEvolution.doTheEvolution();
+		prng.scope('atmosphere', () => {
+			generateAtmosphere(planet);
+		});
 
-	setSurfaceTemperature(planet);
+		prng.scope('evolution', () => {
+			planet.planetEvolution = new planetEvolutionSim.PlanetEvolution(settings, planet);
+			planet.planetEvolution.doTheEvolution();
+		});
 
-	setPlanetColor(planet);
-	planet.glowColor = getGlowColor(planet.temperature);
+		setSurfaceTemperature(planet);
 
-	planet.life = 0;
-	planet.lifeHistory = new Map();
+		setPlanetColor(planet);
+		planet.glowColor = getGlowColor(planet.temperature);
 
-	if (planet.type === T.planetTypes.Terrestrial) {
-		terrestrial.setOcean(planet);
+		planet.life = 0;
+		planet.lifeHistory = new Map();
 
-		planet.albedo = terrestrial.calculateAlbedo(planet);
-		terrestrial.setSurfaceTemperature(planet);
-
-		// Simplified simulation of the atmosphere's freezing at T < -223°C
-		if (planet.temperature.as(T.units.Temp.K) <= 50) {
-			planet.atmosphere.pressure.value *= 0.01 * (1 - Math.exp(-0.075 * planet.temperature.as(T.units.Temp.K)));
-
-			const A = 4 * Math.PI * (planet.radius.as(T.units.Dist.m) ** 2);
-			planet.atmosphere.mass.set(planet.atmosphere.pressure.as(T.units.Press.Pa) * A / planet.g.as(T.units.Acc.m_s2), T.units.Mass.kg);
+		if (planet.type === T.planetTypes.Terrestrial) {
+			prng.scope('ocean', () => {
+				terrestrial.setOcean(planet);
+			});
 
 			planet.albedo = terrestrial.calculateAlbedo(planet);
 			terrestrial.setSurfaceTemperature(planet);
+
+			// Simplified simulation of the atmosphere's freezing at T < -223°C
+			if (planet.temperature.as(T.units.Temp.K) <= 50) {
+				planet.atmosphere.pressure.value *= 0.01 * (1 - Math.exp(-0.075 * planet.temperature.as(T.units.Temp.K)));
+
+				const A = 4 * Math.PI * (planet.radius.as(T.units.Dist.m) ** 2);
+				planet.atmosphere.mass.set(planet.atmosphere.pressure.as(T.units.Press.Pa) * A / planet.g.as(T.units.Acc.m_s2), T.units.Mass.kg);
+
+				planet.albedo = terrestrial.calculateAlbedo(planet);
+				terrestrial.setSurfaceTemperature(planet);
+			}
+
+			planet.life = prng.scope('life', () =>
+				life.calculateLife(planet, settings.planet_life_chance)
+			);
 		}
+		
+		// Atmosphere molar mass and scale height correction after all atmosphere-related recalculations
+		planet.atmosphere.mu = atmosphere.calculateMeanMolarMass(planet.atmosphere.composition);
+		planet.atmosphere.scaleHeight = atmosphere.calculateScaleHeight(
+			planet.temperature.as(T.units.Temp.K),
+			planet.g.as(T.units.Acc.m_s2),
+			planet.atmosphere.mu
+		);
 
-		planet.life = life.calculateLife(planet, settings.planet_life_chance);
-	}
-	
-	// Atmosphere molar mass and scale height correction after all atmosphere-related recalculations
-	planet.atmosphere.mu = atmosphere.calculateMeanMolarMass(planet.atmosphere.composition);
-	planet.atmosphere.scaleHeight = atmosphere.calculateScaleHeight(
-		planet.temperature.as(T.units.Temp.K),
-		planet.g.as(T.units.Acc.m_s2),
-		planet.atmosphere.mu
-	);
-
-	planet.esi = calculateESI(planet);
-	planet.classification = getPlanetClassification(planet);
+		planet.esi = calculateESI(planet);
+		planet.classification = getPlanetClassification(planet);
+	});
 }
 
 /**
@@ -244,10 +268,10 @@ export function planetGeneration_Stage3(settings, planet) {
  * @returns {T.Core} A planet core with a certain mass and a set of elements' fractions.
  */
 function generatePlanetCore(planet, profile) {
-	const planetCoreMass = samplePlanetCoreMass(planet.genData, profile);
+	const planetCoreMass = prng.scope('mass', () => samplePlanetCoreMass(planet.genData, profile));
 
-	const coreIronFraction = sampleCoreIronFraction(planet.genData, planetCoreMass);
-	const coreIceFraction = (1.0 - coreIronFraction) * sampleCoreIceFraction(planet.genData);
+	const coreIronFraction = prng.scope('iron', () => sampleCoreIronFraction(planet.genData, planetCoreMass));
+	const coreIceFraction = (1.0 - coreIronFraction) * prng.scope('ice', () => sampleCoreIceFraction(planet.genData));
 	const coreRockFraction = 1.0 - (coreIronFraction + coreIceFraction);
 
 	if (planet.genData.isMoon === false) {
@@ -256,43 +280,45 @@ function generatePlanetCore(planet, profile) {
 	}
 	else {
 		// Generating a moon
-		const parentBody = planet.parentBody;
-		switch (planet.genData.moonType) {
-			case T.moonTypes.Impact: {
-				let f_iron = parentBody.core.composition.iron ** prng.range(1.5, 2); // Not much of heavy iron leaves the parent planet
-				let f_rock = parentBody.core.composition.rock;
-				let f_ice  = (parentBody.core.composition.ice * prng.range(0.1, 0.5)) ** prng.range(1.5, 2); // Most of the ice evaporates and escapes into outer space
+		return prng.scope('moon-comp', () => {
+			const parentBody = planet.parentBody;
+			switch (planet.genData.moonType) {
+				case T.moonTypes.Impact: {
+					let f_iron = parentBody.core.composition.iron ** prng.range(1.5, 2); // Not much of heavy iron leaves the parent planet
+					let f_rock = parentBody.core.composition.rock;
+					let f_ice  = (parentBody.core.composition.ice * prng.range(0.1, 0.5)) ** prng.range(1.5, 2); // Most of the ice evaporates and escapes into outer space
 
-				// Re-normalization
-				const f_total = f_iron + f_rock + f_ice;
-				f_iron /= f_total;
-				f_rock /= f_total;
-				f_ice /= f_total;
-				
-				return new T.Core(planet.genData.mass, f_iron, f_rock, f_ice);
+					// Re-normalization
+					const f_total = f_iron + f_rock + f_ice;
+					f_iron /= f_total;
+					f_rock /= f_total;
+					f_ice /= f_total;
+					
+					return new T.Core(planet.genData.mass, f_iron, f_rock, f_ice);
+				}
+				default: {
+					const likeness_min = 0.25;
+					const likeness_max = 0.75;
+					const likeness = prng.range(likeness_min, likeness_max);
+
+					let f_iron = parentBody.core.composition.iron * likeness + coreIronFraction * (1 - likeness);
+					let f_rock = parentBody.core.composition.rock * likeness + coreRockFraction * (1 - likeness);
+					let f_ice  = parentBody.core.composition.ice  * likeness + coreIceFraction  * (1 - likeness);
+
+					f_iron = f_iron ** prng.range(1.0, 1.3); // Less iron
+					f_rock = f_rock ** prng.range(0.9, 1.1);
+					f_ice  = f_ice  ** prng.range(0.7, 1.0); // More ice
+
+					// Re-normalization
+					const f_total = f_iron + f_rock + f_ice;
+					f_iron /= f_total;
+					f_rock /= f_total;
+					f_ice /= f_total;
+					
+					return new T.Core(planet.genData.mass, f_iron, f_rock, f_ice);
+				}
 			}
-			default: {
-				const likeness_min = 0.25;
-				const likeness_max = 0.75;
-				const likeness = prng.range(likeness_min, likeness_max);
-
-				let f_iron = parentBody.core.composition.iron * likeness + coreIronFraction * (1 - likeness);
-				let f_rock = parentBody.core.composition.rock * likeness + coreRockFraction * (1 - likeness);
-				let f_ice  = parentBody.core.composition.ice  * likeness + coreIceFraction  * (1 - likeness);
-
-				f_iron = f_iron ** prng.range(1.0, 1.3); // Less iron
-				f_rock = f_rock ** prng.range(0.9, 1.1);
-				f_ice  = f_ice  ** prng.range(0.7, 1.0); // More ice
-
-				// Re-normalization
-				const f_total = f_iron + f_rock + f_ice;
-				f_iron /= f_total;
-				f_rock /= f_total;
-				f_ice /= f_total;
-				
-				return new T.Core(planet.genData.mass, f_iron, f_rock, f_ice);
-			}
-		}
+		});
 	}
 }
 

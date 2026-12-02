@@ -16,7 +16,10 @@ This project incorporates components from the following open-source projects and
   * **Original Work:** Copyright (c) 2010 Johannes Baagøe (MIT License)
   * **Derivative Work:** Copyright (c) 2017-2020 W. "Mac" McMeans (3-Clause BSD License)
   * **Source:** https://github.com/macmcmeans/aleaPRNG
-  * **Note:** Modified by [@RedReaper420](https://github.com/RedReaper420) to return float and added module exports.
+  * **Note:** Modified by [@RedReaper420](https://github.com/RedReaper420): 
+    * Added module exports.
+    * Always returns floats.
+    * Added states handling.
 
 * **cycle.js**
   * **Author:** Douglas Crockford

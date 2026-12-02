@@ -20,14 +20,15 @@ export function clamp(value, min, max) {
  * 
  * @param {number} mean - *[default: 0]* mean value.
  * @param {number} stdev - *[default: 1]* standard deviation (width of scatter).
+ * @param {Function} [rng=prng] - optional PRNG function to sample from.
  * 
  * @returns {number}
  */
-export function gaussianRandom(mean = 0, stdev = 1) {
+export function gaussianRandom(mean = 0, stdev = 1, rng = prng) {
 	// Box-Muller transform
 	let u = 0, v = 0;
-	while (u === 0) u = prng(); // avoiding zero
-	while (v === 0) v = prng();
+	while (u === 0) u = rng(); // avoiding zero
+	while (v === 0) v = rng();
 
 	const z = Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
 	return z * stdev + mean;
@@ -40,11 +41,12 @@ export function gaussianRandom(mean = 0, stdev = 1) {
  * 
  * @param {number} min - *[default 0]* minimal range value
  * @param {number} max - *[default 1]* maximal range value
+ * @param {Function} [rng=prng] - optional PRNG function to sample from.
  * 
  * @returns {number} [min, max], exp. value (mean) = (min + max) / 2
  */
-export function randomRangeGaussian(min = 0, max = 1) {
-    const gaussian = gaussianRandom(3, 1); // mean = 3, stdev = 1 -> ~99.73% of values are in [0, 6] range
+export function randomRangeGaussian(min = 0, max = 1, rng = prng) {
+    const gaussian = gaussianRandom(3, 1, rng); // mean = 3, stdev = 1 -> ~99.73% of values are in [0, 6] range
     const clamped = clamp(gaussian, 0, 6); // truncating the rest of ~0.27% values
     const normalized = clamped / 6; // normalizing to [0, 1]
 

@@ -1,4 +1,6 @@
 
+import aleaPRNG from "../dependencies/aleaPRNG-1.1-mod.js";
+import prng from "../utils/prng.js";
 import * as utils from "../utils/utils.js";
 
 // --- Simplex Noise ---
@@ -33,9 +35,9 @@ const FastNoise = (() => {
 	const G3 = 1.0 / 6.0;
 
 	return {
-		reseed() {
+		reseed(rng = Math.random) {
 			for (let i = 0; i < 256; i++)
-				p[i] = Math.floor(Math.random() * 256);
+				p[i] = Math.floor(rng() * 256);
 			for (let i = 0; i < 512; i++) {
 				perm[i] = p[i & 255];
 				permMod12[i] = (perm[i] % 12);
@@ -207,9 +209,11 @@ export function generateSphericalPlanetMap(
 	oceanType = 'Dry',
 	scale = 1.8,
 	width = 256,
-	height = 128
+	height = 128,
+	seed = undefined
 ) {
-	FastNoise.reseed();
+	const texRng = seed !== undefined ? aleaPRNG(prng.getBaseSeed(), seed, 'surface-map') : Math.random;
+	FastNoise.reseed(texRng);
 
 	const canvas = document.createElement('canvas');
 	canvas.width = width;
@@ -349,7 +353,7 @@ export function generateSphericalPlanetMap(
 		normHeights[i] = bumpHeight;
 		featureFactors[i] = utils.clamp(featureVal, 0, 1);
 
-		const grain = 0.985 + 0.03 * Math.random();
+		const grain = 0.985 + 0.03 * texRng();
 		const px = i * 4;
 		data[px]     = utils.clamp(Math.floor(r * grain), 0, 255);
 		data[px + 1] = utils.clamp(Math.floor(g * grain), 0, 255);
@@ -401,8 +405,9 @@ export function generateSphericalPlanetMap(
  * - B: cloud deck thickness / opacity [0..255] (high = bright dense zone, low = deep warm belt)
  * - A: local vortex / turbulence intensity [0..255]
  */
-export function generateGiantBandMap(baseColor, planetType = '', width = 256, height = 128) {
-	FastNoise.reseed();
+export function generateGiantBandMap(baseColor, planetType = '', width = 256, height = 128, seed = undefined) {
+	const texRng = seed !== undefined ? aleaPRNG(prng.getBaseSeed(), seed, 'giant-band-map') : Math.random;
+	FastNoise.reseed(texRng);
 
 	const canvas = document.createElement('canvas');
 	canvas.width = width;

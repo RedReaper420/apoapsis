@@ -13,6 +13,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ////////////////////////////////////////////////////////////////*/
 
 // !!! @RedReaper420: Code around line ~140 is modified to always return float. Added export at the end.
+// !!! @RedReaper420: Code around line ~170 is supplemented with states handling.
 
 function aleaPRNG() {
 	return( function( args ) {
@@ -171,10 +172,29 @@ function aleaPRNG() {
 			return version + ', ' + mashver;
 		}; 
 
-		// when no seed is specified, create a random one from Windows Crypto (Monte Carlo application) 
+		/* public: export current internal state of the generator */
+		random.getState = function() {
+			return { s0: s0, s1: s1, s2: s2, c: c };
+		};
+
+		/* public: restore internal state of the generator */
+		random.setState = function( state ) {
+			if ( !state ) return;
+			s0 = state.s0;
+			s1 = state.s1;
+			s2 = state.s2;
+			c  = state.c;
+		};
+
+		// when no seed is specified, create a random one from Web Crypto (Monte Carlo application) 
 		if( args.length === 0 ) {
-			 window.crypto.getRandomValues( uinta );
-			 args = [ uinta[ 0 ], uinta[ 1 ], uinta[ 2 ] ];
+			 var cryptoObj = ( typeof window !== 'undefined' && window.crypto ) ? window.crypto : ( typeof globalThis !== 'undefined' ? globalThis.crypto : null );
+			 if ( cryptoObj && typeof cryptoObj.getRandomValues === 'function' ) {
+				 cryptoObj.getRandomValues( uinta );
+				 args = [ uinta[ 0 ], uinta[ 1 ], uinta[ 2 ] ];
+			 } else {
+				 args = [ Date.now(), Math.random(), Math.random() ];
+			 }
 		};
 
 		// store the seed used when the RNG was instantiated, if any

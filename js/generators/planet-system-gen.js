@@ -154,54 +154,64 @@ export function getMinimalPTypeOrbit(mass_greater, mass_lesser, binary_sma) {
  * @returns {number} number of not generated planets, as they've got beyond the allowed distance limit.
  */
 function generatePlanetsForStar(settings, star, distanceLimit, distanceStart = 0.0, planetsNumber = undefined) {
-	const planetsToGenerate = planetsNumber === undefined
-		? getPlanetsNumberToGenerate(star, settings.planet_amount_multiplier)
-		: planetsNumber;
-	if (planetsToGenerate === 0)
-		return 0;
+	const starId = star.genId || 'star:primary:A';
 
-	const generationProfile = {
-		// Amplitude. 1.15^2 = 1.3225
-		c1: prng(0.15),
-		c2: prng(0.15),
+	return prng.scope([starId, 'planets'], () => {
+		const planetsToGenerate = planetsNumber === undefined
+			? prng.scope('count', () => getPlanetsNumberToGenerate(star, settings.planet_amount_multiplier))
+			: planetsNumber;
+		if (planetsToGenerate === 0)
+			return 0;
 
-		// Power. From 0.2 to 2
-		p1: 2 * (10 ** prng.range(-1, 0)),
-		p2: 2 * (10 ** prng.range(-1, 0)),
+		const generationProfile = prng.scope('profile', () => ({
+			// Amplitude. 1.15^2 = 1.3225
+			c1: prng(0.15),
+			c2: prng(0.15),
 
-		// Frequency
-		f1: prng(23),
-		f2: prng(23)
-	}
+			// Power. From 0.2 to 2
+			p1: 2 * (10 ** prng.range(-1, 0)),
+			p2: 2 * (10 ** prng.range(-1, 0)),
 
-	const startDistance = (Math.max(PLANET_SPAWN_START_DIST, distanceStart) + 0.3 * Math.pow(prng(), 2)) * Math.sqrt(star.luminosity); // AU
-	let sma = startDistance;
-	let discardedPlanets = 0;
-	for (let planetIndex = 0; planetIndex < planetsToGenerate; planetIndex++) {
-		sma = tryToSkipOrbit(sma);
-		if (sma > distanceLimit) {
-			discardedPlanets = planetsToGenerate - planetIndex;
-			break;
-		}
-		
-		const planet = planetGen.generatePlanet(
-			settings, 
-			star, 
-			new T.Value(sma, T.units.Dist.AU), 
-			{ 
-				isMoon: false,
-				sma_init: sma,
-				sma_min: distanceStart, 
-				sma_max: distanceLimit,
-			},
-			generationProfile
+			// Frequency
+			f1: prng(23),
+			f2: prng(23)
+		}));
+
+		const startDistance = prng.scope('start-distance', () =>
+			(Math.max(PLANET_SPAWN_START_DIST, distanceStart) + 0.3 * Math.pow(prng(), 2)) * Math.sqrt(star.luminosity) // AU
 		);
-		star.bodies.push(planet);
+		let sma = startDistance;
+		let discardedPlanets = 0;
+		for (let planetIndex = 0; planetIndex < planetsToGenerate; planetIndex++) {
+			sma = prng.scope(['orbit-skip', planetIndex], () => tryToSkipOrbit(sma));
+			if (sma > distanceLimit) {
+				discardedPlanets = planetsToGenerate - planetIndex;
+				break;
+			}
+			
+			const planetSeed = `${starId}:planet:${planetIndex}`;
+			const planet = prng.scope(planetSeed, () =>
+				planetGen.generatePlanet(
+					settings, 
+					star, 
+					new T.Value(sma, T.units.Dist.AU), 
+					{ 
+						seed: planetSeed,
+						isMoon: false,
+						sma_init: sma,
+						sma_min: distanceStart, 
+						sma_max: distanceLimit,
+					},
+					generationProfile
+				)
+			);
+			star.bodies.push(planet);
 
-		sma = getNextOrbit(sma);
-	}
+			sma = prng.scope(['orbit-next', planetIndex], () => getNextOrbit(sma));
+		}
 
-	return discardedPlanets;
+		return discardedPlanets;
+	});
 }
 
 /**
