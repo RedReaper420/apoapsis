@@ -374,6 +374,12 @@ button {
 
 	border: 1px solid var(--col-main);
 	border-radius: var(--corner-radius);
+
+	&:disabled {
+		color: var(--col-main-dim);
+		border-color: var(--col-main-dim);
+		cursor: not-allowed;
+	}
 }
 
 .toggle {
@@ -983,7 +989,7 @@ button,
 #warpSlider {
 	transition: filter var(--transition-speed-fast);
 
-	&:hover {
+	&:hover:not(:disabled) {
 		cursor: pointer;
 		filter: brightness(1.25);
 	}
