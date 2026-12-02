@@ -473,6 +473,8 @@ function generateImpactMoons(settings, planet, outerLimit_REarth) {
 	if (outerLimit_REarth <= planetRadius)
 		return;
 
+	const minSmaRangeRatio = 4;
+
 	// The disk regimes and accretion efficiencies are generator parameters.
 	const lightDiskChance = 0.20;
 	const { lightDisk, moonMasses } = prng.scope('disk', () => {
@@ -518,7 +520,7 @@ function generateImpactMoons(settings, planet, outerLimit_REarth) {
 		const minPeriapsis = Math.max(1.03 * rocheLimit, planetRadius + moon.radius.as(T.units.Dist.R_Earth));
 		const smaMin = minPeriapsis / (1 - moon.eccentricity);
 		const smaMax = outerLimit_REarth / (1 + moon.eccentricity);
-		if (fate === 'disrupted' || smaMin >= smaMax) {
+		if (fate === 'disrupted' || smaMax < minSmaRangeRatio * smaMin) {
 			ringMass += mass;
 			ringIceMass += mass * moon.core.composition.ice;
 			ringOuter = Math.min(ringOuter, rocheLimit);
