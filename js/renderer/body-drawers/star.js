@@ -32,15 +32,15 @@ const STAR_CORE_VERTEX_SHADER = `
 	#include <logdepthbuf_pars_vertex>
 
 	varying vec3 vLocalPos;
-	varying vec3 vWorldNormal;
+	varying vec3 vViewNormal;
 	varying vec3 vViewDir;
 
 	void main() {
 		vLocalPos = normalize(position);
-		vWorldNormal = normalize(mat3(modelMatrix) * normal);
-		vec4 worldPos = modelMatrix * vec4(position, 1.0);
-		vViewDir = normalize(cameraPosition - worldPos.xyz);
-		gl_Position = projectionMatrix * viewMatrix * worldPos;
+		vViewNormal = normalMatrix * normal;
+		vec4 viewPos = modelViewMatrix * vec4(position, 1.0);
+		vViewDir = isOrthographic ? vec3(0.0, 0.0, 1.0) : -viewPos.xyz;
+		gl_Position = projectionMatrix * viewPos;
 		#include <logdepthbuf_vertex>
 	}
 `;
@@ -139,7 +139,7 @@ const STAR_CORE_FRAGMENT_SHADER = `
 	uniform float uActivity;
 
 	varying vec3 vLocalPos;
-	varying vec3 vWorldNormal;
+	varying vec3 vViewNormal;
 	varying vec3 vViewDir;
 
 	${STAR_CORE_NOISE_GLSL}
@@ -147,7 +147,7 @@ const STAR_CORE_FRAGMENT_SHADER = `
 	void main() {
 		#include <logdepthbuf_fragment>
 		vec3 lp = normalize(vLocalPos);
-		float centerFactor = clamp(dot(normalize(vWorldNormal), normalize(vViewDir)), 0.0, 1.0);
+		float centerFactor = clamp(dot(normalize(vViewNormal), normalize(vViewDir)), 0.0, 1.0);
 		vec3 seedVec = vec3(uSeed * 13.7, uSeed * 29.3, uSeed * 19.1);
 
 		// --- 1. Fine Granular Surface Texture (Supergranulation + Convective Granules) ---
@@ -198,19 +198,13 @@ const STAR_CORE_FRAGMENT_SHADER = `
 			0.0, 1.0
 		);
 
-		// --- 3. True-to-Emission Photosphere Color Composition (Preserving uColor Hue) ---
-		vec3 limbColor = uColor * 0.78;
-		vec3 midColor = uColor;
-		vec3 hotCoreColor = mix(uColor, min(vec3(1.0), uColor * 1.22 + vec3(0.10)), 0.48);
+		// --- 3. Photosphere Color from the Emission-Colored Limb to the Hot Center ---
+		vec3 baseCol = mix(uColor, vec3(1.0), 0.90 * centerFactor * centerFactor);
 
-		vec3 baseCol = mix(limbColor, midColor, smoothstep(0.0, 0.58, centerFactor));
-		baseCol = mix(baseCol, hotCoreColor, smoothstep(0.48, 1.0, centerFactor));
-
-		// Granulation preserves the exact stellar color hue
-		float granVisibility = smoothstep(0.04, 0.35, centerFactor);
+		// Granulation
 		vec3 laneCol = baseCol * 0.84;
 		vec3 cellTopCol = min(vec3(1.0), mix(baseCol * 1.12, vec3(1.0), 0.12));
-		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.34 * granVisibility);
+		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.34);
 
 		// Bright faculae / light spots (slightly brighter towards the limb, matching emission hue)
 		float limbFaculaeBoost = mix(1.30, 0.65, pow(centerFactor, 0.75));
@@ -223,6 +217,8 @@ const STAR_CORE_FRAGMENT_SHADER = `
 		col = mix(col, penumbraCol, penumbra * 0.76);
 		col = mix(col, umbraCol, umbra * 0.84);
 
+		// Fade surface detail at the silhouette to preserve the emission color.
+		col = mix(baseCol, col, smoothstep(0.0, 0.35, centerFactor));
 		gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 	}
 `;
