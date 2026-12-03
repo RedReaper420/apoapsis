@@ -529,8 +529,9 @@ export default function generatePlanetProfile(body) {
 			if (eyeball) {
 				const phases = [];
 				if (eyeball.hasLiquid) phases.push(`liquid ${eyeball.liquidName.toLowerCase()}`);
-				if (eyeball.hasIce) phases.push('ice');
-				if (eyeball.canVaporize) phases.push('dry basins');
+				if (eyeball.hasIce) phases.push(eyeball.liquidName === 'Methane' ? 'methane ice' : 'ice');
+				if (eyeball.waterIceCover > 0) phases.push('water ice');
+				if (eyeball.canVaporize) phases.push(eyeball.waterIceCover > 0 ? 'evaporated methane' : 'dry basins');
 				oceanSubstance.innerText = `Eyeball climate (${phases.join(', ')})`;
 			} else {
 				oceanSubstance.innerText = body.ocean;
@@ -540,14 +541,14 @@ export default function generatePlanetProfile(body) {
 			//#region | Ocean cover
 			const oceanCover = planet.querySelector('#oceanCover');
 			const oceanCoverBar = planet.querySelector('#oceanCoverBar');
-			const oceanCoverPercent = body.oceanCover * 100;
+			const oceanCoverPercent = (eyeball?.inferredOcean?.oceanCover ?? body.oceanCover) * 100;
 			oceanCover.innerText = (oceanCoverPercent < 100 ? oceanCoverPercent.toPrecision(3) : oceanCoverPercent.toFixed(0)) + '%';
 			oceanCoverBar.style = `width: ${oceanCover.innerText};`;
 			//#endregion
 
 			//#region | Ocean depth
 			const oceanDepth = planet.querySelector('#oceanDepth');
-			const oceanDepth_km = body.oceanDepth.as(T.units.Dist.km);
+			const oceanDepth_km = (eyeball?.inferredOcean?.oceanDepth ?? body.oceanDepth).as(T.units.Dist.km);
 			oceanDepth.innerText = (oceanDepth_km < 10 ? oceanDepth_km.toPrecision(2) : oceanDepth_km.toFixed(0)) + ' km';
 			//#endregion
 		}

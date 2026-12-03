@@ -8,7 +8,12 @@ import * as atmosphere from "./atmosphere.js";
 const WATER_TRIPLE_TEMPERATURE = 273.16;
 const WATER_CRITICAL_TEMPERATURE = 647.096;
 const WATER_MOLAR_MASS = consts.PHY_MOLAR_MASSES.H2O;
-const WATER_ICE_COLOR = '#d7f0ffbf';
+export const WATER_ICE_COLOR = '#d7f0ffbf';
+const METHANE_TRIPLE_TEMPERATURE = 90.6941;
+const METHANE_TRIPLE_PRESSURE = 11696;
+const METHANE_CRITICAL_TEMPERATURE = 190.564;
+const METHANE_CRITICAL_PRESSURE = 4599200;
+const METHANE_ICE_COLOR = '#eadcc6';
 
 // The Earth's ocean covers 71% of its surface at a mass fraction of 0.00022.
 const FULL_OCEAN_MASS_FRACTION = 0.00067;
@@ -35,17 +40,21 @@ export function initializeSurfaceWater(planet) {
 
 export function createOceanModel(planet, gasMasses, surfaceWaterMass, pressurePerMass) {
 	const partitionWater = createWaterPartition(planet, gasMasses, surfaceWaterMass, pressurePerMass);
-	const geometry = {
-		mass: planet.mass.as(T.units.Mass.kg),
-		area: 4 * Math.PI * planet.radius.as(T.units.Dist.m) ** 2,
-		gravity: planet.g.as(T.units.Acc.m_s2),
-		mountainHeight: planet.mountainHeight?.as(T.units.Dist.m) ?? Infinity,
-	};
+	const geometry = getOceanGeometry(planet);
 	return temperature => {
 		const water = partitionWater(temperature);
 		const pressure = water.atmosphere.pressure.as(T.units.Press.Pa);
 		const ocean = calculateOcean(planet, geometry, temperature, pressure, water.surfaceWaterMass / geometry.mass);
 		return { ...ocean, ...water };
+	};
+}
+
+function getOceanGeometry(planet) {
+	return {
+		mass: planet.mass.as(T.units.Mass.kg),
+		area: 4 * Math.PI * planet.radius.as(T.units.Dist.m) ** 2,
+		gravity: planet.g.as(T.units.Acc.m_s2),
+		mountainHeight: planet.mountainHeight?.as(T.units.Dist.m) ?? Infinity,
 	};
 }
 
@@ -123,7 +132,7 @@ export function getWaterSaturationPressure(temperature) {
 	return 22064000 * Math.exp(exponent);
 }
 
-/** Derives the local water phases of a terrestrial planet locked to its stellar host. */
+/** Derives the local ocean phases of a terrestrial planet locked to its stellar host. */
 export function getEyeballOcean(planet) {
 	if (!(planet instanceof T.Planet) || planet.type !== T.planetTypes.Terrestrial || !planet.isTidallyLocked)
 		return null;
@@ -131,16 +140,8 @@ export function getEyeballOcean(planet) {
 	const host = planet.parentBody;
 	if (!(host instanceof T.Star) && !(host instanceof T.BinaryStar))
 		return null;
-	const ammoniaWater = planet.ocean === OCEANS.ammonia.name || planet.ocean === `${OCEANS.ammonia.name} (frozen)`;
-	if (!ammoniaWater && planet.ocean !== OCEANS.water.name && planet.ocean !== `${OCEANS.water.name} (frozen)`)
-		return null;
-	const substance = ammoniaWater ? OCEANS.ammonia : OCEANS.water;
-	// The cold-ocean model records the liquid and the remaining ice as disjoint areas.
-	const cover = planet.oceanCover + (ammoniaWater ? (planet.surfaceIceCover ?? 0) : 0);
-	if (!(cover > 0 && cover <= 1))
-		return null;
-	// Older saves have the ocean type and coverage but may lack the water inventory.
-	if (planet.surfaceWaterMass !== undefined && !(planet.surfaceWaterMass > 0))
+	const oceanName = planet.ocean?.replace(/ \(frozen\)$/, '');
+	if (oceanName !== OCEANS.water.name && oceanName !== OCEANS.ammonia.name && oceanName !== OCEANS.methane.name)
 		return null;
 
 	const cold = planet.temperature_min?.as?.(T.units.Temp.K);
@@ -149,14 +150,32 @@ export function getEyeballOcean(planet) {
 	if (!(cold > 0 && cold < hot && Number.isFinite(hot)) || !(pressure >= 0 && Number.isFinite(pressure)))
 		return null;
 
-	const ammoniaLimits = ammoniaWater ? getAmmoniaWaterPhaseLimits(planet, pressure) : null;
-	if (ammoniaWater && !ammoniaLimits)
+	// A globally frozen planet can expose its modeled methane inventory where the dayside thaws.
+	const frozenMethane = planet.ocean === `${OCEANS.water.name} (frozen)` && cold < METHANE_TRIPLE_TEMPERATURE
+		&& hot > METHANE_TRIPLE_TEMPERATURE && hot < WATER_TRIPLE_TEMPERATURE
+		&& planet.temperature?.as?.(T.units.Temp.K) < METHANE_TRIPLE_TEMPERATURE
+		&& pressure > METHANE_TRIPLE_PRESSURE && getMethaneFraction(planet) > 0;
+	const methane = oceanName === OCEANS.methane.name || frozenMethane;
+	const ammoniaWater = oceanName === OCEANS.ammonia.name;
+	const substance = methane ? OCEANS.methane : (ammoniaWater ? OCEANS.ammonia : OCEANS.water);
+	// Only the water-based oceans depend on the water inventory recorded in recent saves.
+	if (!methane && planet.surfaceWaterMass !== undefined && !(planet.surfaceWaterMass > 0))
 		return null;
 
-	const melt = ammoniaLimits?.melt ?? WATER_TRIPLE_TEMPERATURE;
-	const canMelt = hot > melt && (ammoniaLimits ? melt < ammoniaLimits.boil : pressure > getWaterSaturationPressure(melt));
-	const canVaporize = ammoniaLimits ? hot > ammoniaLimits.boil : pressure < getWaterSaturationPressure(hot);
-	const hasIce = cold < melt && (ammoniaLimits ? cold < ammoniaLimits.boil : pressure >= getWaterSaturationPressure(cold));
+	const inferredOcean = frozenMethane ? getOceanProperties(getOceanGeometry(planet), substance, getMethaneFraction(planet)) : null;
+	const cover = inferredOcean?.oceanCover ?? (planet.oceanCover + (ammoniaWater ? (planet.surfaceIceCover ?? 0) : 0));
+	if (!(cover > 0 && cover <= 1))
+		return null;
+
+	const phaseLimits = methane ? getMethanePhaseLimits(pressure)
+		: (ammoniaWater ? getAmmoniaWaterPhaseLimits(planet, pressure) : null);
+	if (substance !== OCEANS.water && !phaseLimits)
+		return null;
+
+	const melt = phaseLimits?.melt ?? WATER_TRIPLE_TEMPERATURE;
+	const canMelt = hot > melt && (phaseLimits ? melt < phaseLimits.boil : pressure > getWaterSaturationPressure(melt));
+	const canVaporize = phaseLimits ? hot > phaseLimits.boil : pressure < getWaterSaturationPressure(hot);
+	const hasIce = cold < melt && (phaseLimits ? cold < phaseLimits.boil : pressure >= getWaterSaturationPressure(cold));
 	if (!canVaporize && !(canMelt && hasIce))
 		return null;
 
@@ -165,11 +184,11 @@ export function getEyeballOcean(planet) {
 	const dayHeating = hot ** 4 - coldFourth;
 	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / dayHeating;
 	const meltLine = canMelt ? phaseLine(melt) : 2;
-	const vaporLine = canVaporize ? phaseLine(ammoniaLimits?.boil ?? getWaterVaporizationTemperature(cold, hot, pressure)) : 2;
+	const vaporLine = canVaporize ? phaseLine(phaseLimits?.boil ?? getWaterVaporizationTemperature(cold, hot, pressure)) : 2;
 	const liquidEnd = Math.min(vaporLine, 1);
 	const hasLiquid = meltLine < liquidEnd;
 
-	// Set aside part of the water for a basin centered on the warmest liquid zone.
+	// Set aside part of the ocean inventory for a basin centered on the warmest liquid zone.
 	// A cap or ring with a cosine span of d covers d/2 of the sphere.
 	const liquidCover = hasLiquid ? (liquidEnd - Math.max(0, meltLine)) / 2 : 0;
 	const basinCover = Math.min(liquidCover, 0.25 * cover * (1 - cover));
@@ -179,8 +198,21 @@ export function getEyeballOcean(planet) {
 		terrainCover: cover - basinCover,
 		liquidName: substance.name,
 		liquidColor: substance.color,
-		iceColor: WATER_ICE_COLOR
+		iceColor: methane ? METHANE_ICE_COLOR : WATER_ICE_COLOR,
+		waterIceCover: methane ? getMethaneWaterIceCover(planet, frozenMethane) : 0,
+		inferredOcean
 	};
+}
+
+function getMethaneWaterIceCover(planet, frozenMethane) {
+	if (frozenMethane) return planet.oceanCover ?? 0;
+	if (planet.oceanCover < 1 && Number.isFinite(planet.surfaceIceCover)) {
+		// The saved ice fraction describes the surface outside the ocean basins.
+		return utils.clamp(planet.surfaceIceCover / (1 - planet.oceanCover), 0, 1);
+	}
+	if (!(planet.surfaceWaterMass > 0)) return 0;
+	const geometry = getOceanGeometry(planet);
+	return getOceanProperties(geometry, OCEANS.water, planet.surfaceWaterMass / geometry.mass, true).oceanCover;
 }
 
 function getWaterVaporizationTemperature(cold, hot, pressure) {
@@ -208,7 +240,7 @@ function calculateOcean(planet, geometry, temperature, pressure, waterFraction) 
 function calculateColdOcean(planet, geometry, temperature, pressure, waterFraction) {
 	const methaneShare = getLiquidMethaneShare(temperature, pressure);
 	const ammoniaShare = getLiquidAmmoniaWaterShare(planet, temperature, pressure);
-	const methaneFraction = planet.core.composition.ice * 0.005;
+	const methaneFraction = getMethaneFraction(planet);
 	const methane = getPartialOcean(geometry, OCEANS.methane, methaneFraction, methaneShare);
 	const ammonia = getPartialOcean(geometry, OCEANS.ammonia, waterFraction, ammoniaShare);
 	const ice = waterFraction > 0 ? getOceanProperties(geometry, OCEANS.water, waterFraction, true) : drySurface();
@@ -224,6 +256,10 @@ function calculateColdOcean(planet, geometry, temperature, pressure, waterFracti
 	return { ...dominant, oceanCover, oceanAlbedo, surfaceIceCover: (1 - oceanCover) * ice.oceanCover };
 }
 
+function getMethaneFraction(planet) {
+	return (planet.core?.composition?.ice ?? 0) * 0.005;
+}
+
 function getLiquidMethaneShare(temperature, pressure) {
 	if (pressure < 11700) return 0;
 	const tripleTemperature = 90.69;
@@ -232,6 +268,26 @@ function getLiquidMethaneShare(temperature, pressure) {
 	const boilingTemperature = logPressure < 8.928 ? 405.42 / (8.928 - logPressure) + 5.88 : criticalTemperature;
 	const upperTemperature = Math.min(criticalTemperature, boilingTemperature);
 	return getLiquidShare(temperature, tripleTemperature, upperTemperature);
+}
+
+function getMethanePhaseLimits(pressure) {
+	if (pressure <= METHANE_TRIPLE_PRESSURE) return null;
+	if (pressure >= METHANE_CRITICAL_PRESSURE)
+		return { melt: METHANE_TRIPLE_TEMPERATURE, boil: Infinity };
+
+	// Invert Setzmann and Wagner (1991), equation (3.2), for the local boiling threshold.
+	// https://www.nist.gov/system/files/documents/srd/jpcrd425.pdf#page=7
+	const logPressure = Math.log(pressure / METHANE_CRITICAL_PRESSURE);
+	let lower = METHANE_TRIPLE_TEMPERATURE;
+	let upper = METHANE_CRITICAL_TEMPERATURE;
+	for (let i = 0; i < 24; i++) {
+		const temperature = (lower + upper) / 2;
+		const tau = 1 - temperature / METHANE_CRITICAL_TEMPERATURE;
+		const logSaturation = (-6.036219 * tau + 1.409353 * tau ** 1.5 - 0.4945199 * tau ** 2 - 1.443048 * tau ** 4.5) / (1 - tau);
+		if (logSaturation > logPressure) upper = temperature;
+		else lower = temperature;
+	}
+	return { melt: METHANE_TRIPLE_TEMPERATURE, boil: (lower + upper) / 2 };
 }
 
 function getLiquidAmmoniaWaterShare(planet, temperature, pressure) {

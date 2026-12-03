@@ -213,6 +213,7 @@ class Renderer {
 					if (child.material.uniforms?.uMaterialMap?.value) {
 						child.material.uniforms.uMaterialMap.value.dispose();
 					}
+					child.material.uniforms?.uWaterIceMap?.value?.dispose();
 					child.material.dispose();
 				}
 			}
@@ -310,7 +311,8 @@ class Renderer {
 						128,
 						planetMapSeed,
 						vegColor,
-						system.settings?.seed
+						system.settings?.seed,
+						eyeballOcean?.waterIceCover
 					)
 					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
 			}

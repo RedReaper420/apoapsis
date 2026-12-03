@@ -4,6 +4,7 @@ import aleaPRNG from "../../dependencies/aleaPRNG-1.1-mod.js";
 import * as T from "../../data/types.js";
 import prng from "../../utils/prng.js";
 import * as utils from "../../utils/utils.js";
+import { WATER_ICE_COLOR } from "../../generators/terrestrial/ocean.js";
 import { getBodyTiltQuaternion } from "../body-drawers.js";
 import { createSimplexNoise } from "../islands-gen.js";
 import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms } from "./shadows.js";
@@ -11,6 +12,8 @@ import { SHADOW_GLSL_UNIFORMS, SHADOW_GLSL_FUNCTIONS, createShadowUniforms } fro
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _qTilt = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
+const waterIce = utils.parseColor(WATER_ICE_COLOR);
+const waterIceColor = new THREE.Vector3(waterIce.r / 255, waterIce.g / 255, waterIce.b / 255);
 
 const SPHERICAL_MASS = 1e-4; // Earth masses
 const FULL_DEFORMATION_MASS = 1e-6;
@@ -103,10 +106,13 @@ const PLANET_FRAGMENT_SHADER = `
 
 	uniform sampler2D uMap;
 	uniform sampler2D uMaterialMap;
+	uniform sampler2D uWaterIceMap;
 	uniform vec3 uBaseColor;
 	uniform vec3 uOceanColor;
+	uniform vec3 uWaterIceColor;
 	uniform bool uHasMap;
 	uniform bool uHasMaterialMap;
+	uniform bool uHasWaterIceMap;
 	uniform bool uEnableLighting;
 	uniform int uSurfaceMode; // 0 = Terrestrial, 1 = Gas planet
 	uniform int uOceanType;   // 0 = Dry, 1 = Liquid, 2 = Ice (frozen), 3 = Lava
@@ -157,6 +163,12 @@ const PLANET_FRAGMENT_SHADER = `
 		color = mix(color, uBaseColor * terrainShade, wetMask * vapor);
 		color = mix(color, uOceanColor * terrainShade, newBasin * remaining);
 		wetMask = (wetMask + newBasin) * remaining;
+		if (uHasWaterIceMap) {
+			float exposedIce = texture2D(uWaterIceMap, vUv).r * (1.0 - wetMask);
+			color = mix(color, uWaterIceColor * terrainShade, exposedIce);
+			thawed *= wetMask / max(0.001, wetMask + exposedIce);
+			wetMask += exposedIce;
+		}
 	}
 
 	vec3 shadeTerrestrial(
@@ -411,6 +423,19 @@ function getPlanetMaterialParams(planet) {
 	};
 }
 
+function createSurfaceDataTexture({ data, width, height }, format) {
+	const texture = new THREE.DataTexture(data, width, height, format);
+	texture.wrapS = THREE.RepeatWrapping;
+	texture.wrapT = THREE.ClampToEdgeWrapping;
+	texture.magFilter = THREE.LinearFilter;
+	texture.minFilter = THREE.LinearMipmapLinearFilter;
+	texture.generateMipmaps = true;
+	texture.flipY = true;
+	texture.premultiplyAlpha = false;
+	texture.needsUpdate = true;
+	return texture;
+}
+
 /**
  * Updates or creates the 3D surface mesh for a planet.
  * @param {number} simTime
@@ -428,13 +453,14 @@ export default function drawPlanet(simTime = 0) {
 		const oc = utils.parseColor(eyeballOcean?.liquidColor ?? (this.oceanColor || this.color));
 		const liquidTint = new THREE.Vector3(1, 1, 1);
 		if (eyeballOcean) {
-			// Recolor the ice texture where water is liquid while retaining surface detail.
+			// Recolor the ice texture where the ocean is liquid while retaining surface detail.
 			const iceColor = utils.parseColor(eyeballOcean.iceColor);
 			liquidTint.set(oc.r / iceColor.r, oc.g / iceColor.g, oc.b / iceColor.b);
 		}
 
 		let mapTexture = null;
 		let materialTexture = null;
+		let waterIceTexture = null;
 
 		if (this.sim.islandMap) {
 			mapTexture = new THREE.CanvasTexture(this.sim.islandMap);
@@ -443,16 +469,10 @@ export default function drawPlanet(simTime = 0) {
 			mapTexture.needsUpdate = true;
 
 			if (this.sim.islandMap.materialMap) {
-				const mm = this.sim.islandMap.materialMap;
-				materialTexture = new THREE.DataTexture(mm.data, mm.width, mm.height, THREE.RGBAFormat);
-				materialTexture.wrapS = THREE.RepeatWrapping;
-				materialTexture.wrapT = THREE.ClampToEdgeWrapping;
-				materialTexture.magFilter = THREE.LinearFilter;
-				materialTexture.minFilter = THREE.LinearMipmapLinearFilter;
-				materialTexture.generateMipmaps = true;
-				materialTexture.flipY = true;
-				materialTexture.premultiplyAlpha = false;
-				materialTexture.needsUpdate = true;
+				materialTexture = createSurfaceDataTexture(this.sim.islandMap.materialMap, THREE.RGBAFormat);
+			}
+			if (this.sim.islandMap.waterIceMap) {
+				waterIceTexture = createSurfaceDataTexture(this.sim.islandMap.waterIceMap, THREE.RedFormat);
 			}
 		}
 
@@ -464,10 +484,13 @@ export default function drawPlanet(simTime = 0) {
 			uniforms: {
 				uMap: { value: mapTexture },
 				uMaterialMap: { value: materialTexture },
+				uWaterIceMap: { value: waterIceTexture },
 				uBaseColor: { value: new THREE.Vector3(c.r / 255, c.g / 255, c.b / 255) },
 				uOceanColor: { value: new THREE.Vector3(oc.r / 255, oc.g / 255, oc.b / 255) },
+				uWaterIceColor: { value: waterIceColor },
 				uHasMap: { value: Boolean(mapTexture) },
 				uHasMaterialMap: { value: Boolean(materialTexture) },
+				uHasWaterIceMap: { value: Boolean(waterIceTexture) },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uSurfaceMode: { value: matParams.surfaceMode },
 				uOceanType: { value: eyeballOcean ? 2 : matParams.oceanType },

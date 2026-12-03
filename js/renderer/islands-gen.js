@@ -215,7 +215,8 @@ export function generateSphericalPlanetMap(
 	height = 128,
 	seed = undefined,
 	vegetationColor = null,
-	systemSeed = prng.getBaseSeed()
+	systemSeed = prng.getBaseSeed(),
+	waterIceCover = 0
 ) {
 	const texRng = seed !== undefined ? aleaPRNG(systemSeed, seed, 'surface-map') : Math.random;
 	FastNoise.reseed(texRng);
@@ -289,6 +290,8 @@ export function generateSphericalPlanetMap(
 	const oceanThresholdIndex = Math.floor(clampedCover * sortedHeights.length);
 	const threshold = sortedHeights[Math.min(oceanThresholdIndex, sortedHeights.length - 1)];
 	const shoreTransition = rangeH * 0.025;
+	const waterIceData = waterIceCover > 0 ? new Uint8Array(totalPixels) : null;
+	const waterIceThreshold = sortedHeights[Math.min(Math.floor(waterIceCover * totalPixels), totalPixels - 1)];
 
 	const normHeights = new Float32Array(totalPixels);
 	const oceanMasks = new Float32Array(totalPixels);
@@ -310,6 +313,10 @@ export function generateSphericalPlanetMap(
 			}
 		}
 		oceanMasks[i] = mask;
+		if (waterIceData) {
+			const iceMask = waterIceCover >= 1.0 ? 1.0 : utils.clamp((waterIceThreshold - h) / shoreTransition + 0.5, 0.0, 1.0);
+			waterIceData[i] = Math.round(iceMask * 255);
+		}
 
 		let r, g, b;
 		let bumpHeight = 0.0;
@@ -435,6 +442,7 @@ export function generateSphericalPlanetMap(
 	ctx.putImageData(imgData, 0, 0);
 
 	canvas.materialMap = { data: matData, width, height };
+	if (waterIceData) canvas.waterIceMap = { data: waterIceData, width, height };
 	return canvas;
 }
 
