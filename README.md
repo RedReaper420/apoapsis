@@ -69,7 +69,7 @@ npx serve .
 |Generate a new system|Click `♻️ Generate` at the top|
 |Change seed / settings|Click `⚙️` at the top and navigate the opened settings overlay|
 |Inspect a body|Click it in the view or use the navigation panel at the left|
-|Toggle details rendering|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
+|Toggle renderer settings|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
 |Export HTML report|Click `📄` at the top|
