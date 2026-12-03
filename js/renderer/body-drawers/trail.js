@@ -40,6 +40,7 @@ export default function drawTrail() {
 		const positions = new Float32Array(MAX_TRAIL_POINTS * 3);
 		const geo = new THREE.BufferGeometry();
 		geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+		geo.setAttribute('color', new THREE.BufferAttribute(new Float32Array(MAX_TRAIL_POINTS * 4), 4));
 
 		const color = utils.parseColor(this.color);
 		for (const c in color) {
@@ -48,8 +49,8 @@ export default function drawTrail() {
 
 		const mat = new THREE.LineBasicMaterial({
 			color: new THREE.Color(color.r / 255, color.g / 255, color.b / 255),
+			vertexColors: true,
 			transparent: true,
-			opacity: 0.55,
 			depthWrite: false
 		});
 
@@ -72,8 +73,18 @@ export default function drawTrail() {
 		posArr[i * 3 + 2] = ((p.z ?? 0) - (camPos.z ?? 0)) * invScale;
 	}
 
-	const posAttr = b3d.trailLine.geometry.getAttribute('position');
-	posAttr.needsUpdate = true;
-	b3d.trailLine.geometry.setDrawRange(0, trailLen);
+	const geometry = b3d.trailLine.geometry;
+	geometry.getAttribute('position').needsUpdate = true;
+
+	const trailOpacity = 0.55;
+
+	if (geometry.drawRange.count !== trailLen) {
+		const colors = geometry.getAttribute('color');
+		for (let i = 0; i < trailLen; i++) {
+			colors.setXYZW(i, 1, 1, 1, trailOpacity * i / (trailLen - 1));
+		}
+		colors.needsUpdate = true;
+		geometry.setDrawRange(0, trailLen);
+	}
 }
 
