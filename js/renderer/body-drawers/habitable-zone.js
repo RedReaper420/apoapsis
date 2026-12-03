@@ -84,4 +84,3 @@ export default function drawHabitableZone() {
 	const outerRadius_px = outerRadius_m / rend.metersPerPixel;
 	b3d.hzMesh.scale.setScalar(Math.max(0.01, outerRadius_px));
 }
-

@@ -210,4 +210,3 @@ export default function drawRings() {
 		applyShadowUniforms(uniforms, b3d.shadowData, true, false);
 	}
 }
-

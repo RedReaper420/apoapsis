@@ -125,4 +125,3 @@ export function calculateStarIllumination(star, planet) {
 		rawIntensity
 	};
 }
-

@@ -79,4 +79,3 @@ export default function drawHint() {
 	ctx.fillStyle = `hsla(41, 100%, 95%, ${a * 0.25})`;
 	ctx.fillText(text, hintX, hintY);
 }
-

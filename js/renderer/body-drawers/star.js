@@ -509,4 +509,3 @@ export default function drawStar(simTime = 0) {
 	b3d.coronaMat.uniforms.uShowCorona.value = Boolean(rend.setting_showStarsCorona);
 	b3d.coronaMat.uniforms.uCoreRatio.value = coreRadius / Math.max(1e-4, coronaRadius);
 }
-

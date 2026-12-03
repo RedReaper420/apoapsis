@@ -21,4 +21,3 @@ export default function drawBarycenter() {
 	ctx.fillStyle = 'rgba(255,255,255,0.5)';
 	ctx.fill();
 }
-

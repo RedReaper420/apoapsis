@@ -303,4 +303,3 @@ export default function drawAtmosphereClouds(simTime = 0) {
 	}
 	applyShadowUniforms(uniforms, b3d.shadowData, false, true);
 }
-

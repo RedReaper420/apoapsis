@@ -175,4 +175,3 @@ export default function drawMagneticField() {
 		b3d.magGroup.quaternion.setFromRotationMatrix(_rotMatrix);
 	}
 }
-

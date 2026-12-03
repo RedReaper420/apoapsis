@@ -467,4 +467,3 @@ export default function drawPlanet(simTime = 0) {
 	_qSpin.setFromAxisAngle(_zAxis, spinAngle);
 	b3d.planetMesh.quaternion.multiplyQuaternions(_qTilt, _qSpin);
 }
-

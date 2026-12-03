@@ -87,4 +87,3 @@ export default function drawTrail() {
 		geometry.setDrawRange(0, trailLen);
 	}
 }
-

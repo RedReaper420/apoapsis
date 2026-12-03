@@ -187,5 +187,3 @@ function updateOrbitPositions(positions, basis, E0) {
 		positions[idx + 2] = dCos * Az + dSin * Bz;
 	}
 }
-
-
