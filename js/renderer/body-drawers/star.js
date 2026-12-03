@@ -198,13 +198,19 @@ const STAR_CORE_FRAGMENT_SHADER = `
 			0.0, 1.0
 		);
 
-		// --- 3. Photosphere Color from the Emission-Colored Limb to the Hot Center ---
-		vec3 baseCol = mix(uColor, vec3(1.0), 0.90 * centerFactor * centerFactor);
+		// --- 3. True-to-Emission Photosphere Color Composition (Preserving uColor Hue) ---
+		vec3 limbColor = uColor * 0.78;
+		vec3 midColor = uColor;
+		vec3 hotCoreColor = mix(uColor, min(vec3(1.0), uColor * 1.22 + vec3(0.10)), 0.48);
 
-		// Granulation
+		vec3 baseCol = mix(limbColor, midColor, smoothstep(0.0, 0.58, centerFactor));
+		baseCol = mix(baseCol, hotCoreColor, smoothstep(0.48, 1.0, centerFactor));
+
+		// Granulation preserves the exact stellar color hue
+		float granVisibility = smoothstep(0.04, 0.35, centerFactor);
 		vec3 laneCol = baseCol * 0.84;
 		vec3 cellTopCol = min(vec3(1.0), mix(baseCol * 1.12, vec3(1.0), 0.12));
-		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.34);
+		vec3 col = mix(baseCol, mix(laneCol, cellTopCol, granulation), 0.34 * granVisibility);
 
 		// Bright faculae / light spots (slightly brighter towards the limb, matching emission hue)
 		float limbFaculaeBoost = mix(1.30, 0.65, pow(centerFactor, 0.75));
@@ -217,8 +223,6 @@ const STAR_CORE_FRAGMENT_SHADER = `
 		col = mix(col, penumbraCol, penumbra * 0.76);
 		col = mix(col, umbraCol, umbra * 0.84);
 
-		// Fade surface detail at the silhouette to preserve the emission color.
-		col = mix(baseCol, col, smoothstep(0.0, 0.35, centerFactor));
 		gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 	}
 `;
