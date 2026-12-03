@@ -81,6 +81,13 @@ export default function drawLighting() {
 		uniforms.uEnableLighting.value = Boolean(rend.setting_enableLighting);
 		uniforms.uStarCount.value = starData.length;
 
+		if (this.sim.eyeballOcean && this.parentBody.position?.absolute) {
+			// For planets around a stellar pair, use the host barycenter as the heating axis.
+			const host = this.parentBody.position.absolute;
+			const planet = this.position.absolute;
+			uniforms.uEyeballStarDir.value.set(host.x - planet.x, host.y - planet.y, host.z - planet.z).normalize();
+		}
+
 		for (let i = 0; i < 4; i++) {
 			if (i < starData.length) {
 				const s = starData[i];

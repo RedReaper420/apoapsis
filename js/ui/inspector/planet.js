@@ -1,6 +1,7 @@
 
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { getEyeballOcean } from "../../generators/terrestrial/ocean.js";
 import { getVegetationColor } from "../../generators/terrestrial/terrestrial.js";
 
 import generateOrbitSection from "./orbit.js";
@@ -524,7 +525,16 @@ export default function generatePlanetProfile(body) {
 		if (body.type === T.planetTypes.Terrestrial) {
 			//#region | Ocean substance
 			const oceanSubstance = planet.querySelector('#oceanSubstance');
-			oceanSubstance.innerText = body.ocean;
+			const eyeball = getEyeballOcean(body);
+			if (eyeball) {
+				const phases = [];
+				if (eyeball.hasLiquid) phases.push('liquid water');
+				if (eyeball.hasIce) phases.push('ice');
+				if (eyeball.canVaporize) phases.push('dry basins');
+				oceanSubstance.innerText = `Eyeball climate (${phases.join(', ')})`;
+			} else {
+				oceanSubstance.innerText = body.ocean;
+			}
 			//#endregion
 
 			//#region | Ocean cover

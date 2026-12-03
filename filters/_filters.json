@@ -4,6 +4,15 @@
 		"groupName": "Terrestrial planets",
 		"scripts": [
 			{
+				"thumb": "👁️",
+				"name": "Eyeball world",
+				"desc": "Finds a tidally locked water-bearing planet with thawed or evaporated regions facing its star.",
+				"rarity": 2,
+				"script": "terrestrial/eyeball_world",
+				"pre": false,
+				"post": false
+			},
+			{
 				"thumb": "🌫️",
 				"name": "Venus analog",
 				"desc": "Finds a non-gas planet with atmosphere pressure ≥50 bar.",

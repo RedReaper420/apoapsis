@@ -8,6 +8,7 @@ import * as atmosphere from "./atmosphere.js";
 const WATER_TRIPLE_TEMPERATURE = 273.16;
 const WATER_CRITICAL_TEMPERATURE = 647.096;
 const WATER_MOLAR_MASS = consts.PHY_MOLAR_MASSES.H2O;
+const WATER_ICE_COLOR = '#d7f0ffbf';
 
 // The Earth's ocean covers 71% of its surface at a mass fraction of 0.00022.
 const FULL_OCEAN_MASS_FRACTION = 0.00067;
@@ -122,6 +123,69 @@ export function getWaterSaturationPressure(temperature) {
 	return 22064000 * Math.exp(exponent);
 }
 
+/** Derives the local water phases of a terrestrial planet locked to its stellar host. */
+export function getEyeballOcean(planet) {
+	if (!(planet instanceof T.Planet) || planet.type !== T.planetTypes.Terrestrial || !planet.isTidallyLocked)
+		return null;
+
+	const host = planet.parentBody;
+	if (!(host instanceof T.Star) && !(host instanceof T.BinaryStar))
+		return null;
+	if (planet.ocean !== 'Water' && planet.ocean !== 'Water (frozen)')
+		return null;
+	const cover = planet.oceanCover;
+	if (!(cover > 0 && cover <= 1))
+		return null;
+	// Older saves have the ocean type and coverage but may lack the water inventory.
+	if (planet.surfaceWaterMass !== undefined && !(planet.surfaceWaterMass > 0))
+		return null;
+
+	const cold = planet.temperature_min?.as?.(T.units.Temp.K);
+	const hot = planet.temperature_max?.as?.(T.units.Temp.K);
+	const pressure = planet.atmosphere?.pressure?.as?.(T.units.Press.Pa);
+	if (!(cold > 0 && cold < hot && Number.isFinite(hot)) || !(pressure >= 0 && Number.isFinite(pressure)))
+		return null;
+
+	const canMelt = pressure > getWaterSaturationPressure(WATER_TRIPLE_TEMPERATURE) && hot > WATER_TRIPLE_TEMPERATURE;
+	const canVaporize = pressure < getWaterSaturationPressure(hot);
+	const hasIce = cold < WATER_TRIPLE_TEMPERATURE && pressure >= getWaterSaturationPressure(cold);
+	if (!canVaporize && !(canMelt && hasIce))
+		return null;
+
+	// The dayside T^4 rises with the cosine of the angle from the substellar point.
+	const coldFourth = cold ** 4;
+	const dayHeating = hot ** 4 - coldFourth;
+	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / dayHeating;
+	const meltLine = canMelt ? phaseLine(WATER_TRIPLE_TEMPERATURE) : 2;
+	const vaporLine = canVaporize ? phaseLine(getVaporizationTemperature(cold, hot, pressure)) : 2;
+	const liquidEnd = Math.min(vaporLine, 1);
+	const hasLiquid = meltLine < liquidEnd;
+
+	// Set aside part of the water for a basin centered on the warmest liquid zone.
+	// A cap or ring with a cosine span of d covers d/2 of the sphere.
+	const liquidCover = hasLiquid ? (liquidEnd - Math.max(0, meltLine)) / 2 : 0;
+	const basinCover = Math.min(liquidCover, 0.25 * cover * (1 - cover));
+	const basinEdge = basinCover > 0 ? liquidEnd - 2 * basinCover : 2;
+	return {
+		meltLine, vaporLine, basinEdge, hasIce, hasLiquid, canVaporize,
+		terrainCover: cover - basinCover,
+		waterColor: OCEANS.water.color,
+		iceColor: WATER_ICE_COLOR
+	};
+}
+
+function getVaporizationTemperature(cold, hot, pressure) {
+	if (getWaterSaturationPressure(cold) > pressure) return cold;
+	let lower = cold;
+	let upper = Math.min(hot, WATER_CRITICAL_TEMPERATURE);
+	for (let i = 0; i < 24; i++) {
+		const mid = (lower + upper) / 2;
+		if (getWaterSaturationPressure(mid) > pressure) upper = mid;
+		else lower = mid;
+	}
+	return (lower + upper) / 2;
+}
+
 function calculateOcean(planet, geometry, temperature, pressure, waterFraction) {
 	const lavaFraction = planet.core.composition.rock * 0.001 * Math.max(0, (temperature - 1000) / 400);
 	if (lavaFraction > 0)
@@ -198,7 +262,7 @@ function getOceanProperties(geometry, substance, fraction, frozen = false) {
 
 	return {
 		ocean: frozen ? substance.name + ' (frozen)' : substance.name,
-		oceanColor: frozen ? '#d7f0ffbf' : substance.color,
+		oceanColor: frozen ? WATER_ICE_COLOR : substance.color,
 		oceanDepth: new T.Value(compressedDepth, T.units.Dist.m),
 		oceanCover: flooded ? 1 : Math.min(1, Math.cbrt(fraction / FULL_OCEAN_MASS_FRACTION)),
 		oceanAlbedo: frozen ? 0.7 : substance.albedo,

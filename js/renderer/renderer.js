@@ -11,6 +11,7 @@ import { getKeplerianPosition } from "./kepler.js";
 import { setDrawFunctions } from "./body-drawers.js";
 import * as inspector from "../ui/inspector.js";
 import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.js";
+import { getEyeballOcean } from "../generators/terrestrial/ocean.js";
 import { getVegetationColor } from "../generators/terrestrial/terrestrial.js";
 import CameraController from "./camera-controller.js";
 import BloomPipeline from "./bloom.js";
@@ -294,20 +295,22 @@ class Renderer {
 			});
 
 			let surfaceMap = null;
+			const eyeballOcean = getEyeballOcean(body);
 			if (body instanceof T.Planet) {
 				const planetMapSeed = body.genData?.seed || body.name;
 				const vegColor = body.vegetationColor ?? getVegetationColor(body);
 				surfaceMap = (body.type === T.planetTypes.Terrestrial)
 					? generateSphericalPlanetMap(
-						body.oceanColor || '#00000000',
+						eyeballOcean?.iceColor ?? (body.oceanColor || '#00000000'),
 						body.color,
-						Number(body.oceanCoverVisual || 0),
-						body.ocean || 'Dry',
+						eyeballOcean?.terrainCover ?? Number(body.oceanCoverVisual || 0),
+						eyeballOcean ? 'Water (frozen)' : (body.ocean || 'Dry'),
 						1.8,
 						256,
 						128,
 						planetMapSeed,
-						vegColor
+						vegColor,
+						system.settings?.seed
 					)
 					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
 			}
@@ -326,7 +329,8 @@ class Renderer {
 					cursorDist: Infinity,
 					trail: [],
 					isSystem: false,
-					islandMap: surfaceMap
+					islandMap: surfaceMap,
+					eyeballOcean
 				},
 				enumerable: false,
 				writable: true,

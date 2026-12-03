@@ -214,9 +214,10 @@ export function generateSphericalPlanetMap(
 	width = 256,
 	height = 128,
 	seed = undefined,
-	vegetationColor = null
+	vegetationColor = null,
+	systemSeed = prng.getBaseSeed()
 ) {
-	const texRng = seed !== undefined ? aleaPRNG(prng.getBaseSeed(), seed, 'surface-map') : Math.random;
+	const texRng = seed !== undefined ? aleaPRNG(systemSeed, seed, 'surface-map') : Math.random;
 	FastNoise.reseed(texRng);
 
 	const canvas = document.createElement('canvas');

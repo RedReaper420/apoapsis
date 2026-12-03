@@ -110,6 +110,11 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform bool uEnableLighting;
 	uniform int uSurfaceMode; // 0 = Terrestrial, 1 = Gas planet
 	uniform int uOceanType;   // 0 = Dry, 1 = Liquid, 2 = Ice (frozen), 3 = Lava
+	uniform float uEyeballMeltLine;
+	uniform float uEyeballVaporLine;
+	uniform float uEyeballBasinEdge;
+	uniform vec3 uEyeballStarDir;
+	uniform vec3 uEyeballWaterTint;
 	uniform float uLandRoughness;
 	uniform float uLandMetalness;
 	uniform float uBumpStrength;
@@ -131,6 +136,29 @@ const PLANET_FRAGMENT_SHADER = `
 
 	${SHADOW_GLSL_FUNCTIONS}
 
+	float substellarRegion(float cosZenith, float line, float detail) {
+		if (line < 0.0) return 1.0;
+		if (line >= 1.0) return 0.0;
+		float variation = min(0.05, 0.75 * min(line, 1.0 - line));
+		float cutoff = line + (detail - 0.5) * variation;
+		float transition = max(0.00001, 0.3 * variation);
+		return smoothstep(cutoff - transition, cutoff + transition, cosZenith);
+	}
+
+	void applyEyeballClimate(inout vec3 color, inout float wetMask, out float thawed, float detail) {
+		// Use the stellar direction before applying lighting or transient shadows.
+		float cosZenith = dot(normalize(vRelScenePos), uEyeballStarDir);
+		thawed = substellarRegion(cosZenith, uEyeballMeltLine, detail);
+		float vapor = substellarRegion(cosZenith, uEyeballVaporLine, detail);
+		float remaining = 1.0 - vapor;
+		float newBasin = (1.0 - wetMask) * thawed * substellarRegion(cosZenith, uEyeballBasinEdge, detail);
+		float terrainShade = 0.82 + 0.34 * detail;
+		color *= mix(vec3(1.0), uEyeballWaterTint, wetMask * thawed * remaining);
+		color = mix(color, uBaseColor * terrainShade, wetMask * vapor);
+		color = mix(color, uOceanColor * terrainShade, newBasin * remaining);
+		wetMask = (wetMask + newBasin) * remaining;
+	}
+
 	vec3 shadeTerrestrial(
 		vec3 surfaceColor,
 		vec3 geomNormal,
@@ -145,12 +173,17 @@ const PLANET_FRAGMENT_SHADER = `
 		bool hasFluidOrIce = (uOceanType != 0) && (oceanMask > 0.001);
 		float effMask = hasFluidOrIce ? oceanMask : 0.0;
 
-		float oceanBumpScale = (uOceanType == 1) ? 0.05 : (uOceanType == 2 ? 0.45 : 0.35);
+		float waterOrIce = (uOceanType == 1 || uOceanType == 2) ? 1.0 : 0.0;
+		float liquid = (uOceanType == 1) ? 1.0 : 0.0;
+		if (dot(uEyeballStarDir, uEyeballStarDir) > 0.5) {
+			applyEyeballClimate(surfaceColor, effMask, liquid, featureVal);
+		}
+		float ice = waterOrIce - liquid;
+
+		float oceanBumpScale = 0.35 * (1.0 - waterOrIce) + 0.05 * liquid + 0.45 * ice;
 		float localBump = uBumpStrength * mix(1.0, oceanBumpScale, effMask);
 		vec3 bumpedNormal = normalize(geomNormal - (tangent * grad.x + bitangent * grad.y) * localBump);
-		vec3 oceanNormal = (uOceanType == 1)
-			? normalize(mix(geomNormal, bumpedNormal, 0.12))
-			: bumpedNormal;
+		vec3 oceanNormal = normalize(mix(bumpedNormal, geomNormal, 0.88 * liquid));
 
 		vec3 shaded = surfaceColor;
 
@@ -163,9 +196,9 @@ const PLANET_FRAGMENT_SHADER = `
 			float landShininess = mix(42.0, 8.0, uLandRoughness);
 			float landSpecStrength = mix(0.04, 0.28, uLandMetalness) * (1.0 - 0.65 * uLandRoughness);
 
-			float oceanShininess = (uOceanType == 1) ? 96.0 : (uOceanType == 2 ? 36.0 : 20.0);
-			float oceanF0 = (uOceanType == 1) ? 0.035 : (uOceanType == 2 ? 0.055 : 0.03);
-			float oceanSpecStrength = (uOceanType == 1) ? 0.75 : (uOceanType == 2 ? 0.42 : 0.18);
+			float oceanShininess = 20.0 * (1.0 - waterOrIce) + 96.0 * liquid + 36.0 * ice;
+			float oceanF0 = 0.03 * (1.0 - waterOrIce) + 0.035 * liquid + 0.055 * ice;
+			float oceanSpecStrength = 0.18 * (1.0 - waterOrIce) + 0.75 * liquid + 0.42 * ice;
 			float fresnelOcean = oceanF0 + (1.0 - oceanF0) * pow(1.0 - ndotv, 4.0);
 
 			for (int i = 0; i < 4; i++) {
@@ -195,17 +228,17 @@ const PLANET_FRAGMENT_SHADER = `
 					float ndotlOcean = dot(oceanNormal, lHat);
 					float diffOcean = smoothstep(-0.22, 0.85, ndotlOcean) * terminatorGuard;
 
-					if (uOceanType == 2) {
+					if (ice > 0.0) {
 						float sssWrap = smoothstep(-0.38, 0.35, ndotlGeom) * (1.0 - smoothstep(0.0, 0.55, ndotlGeom));
 						vec3 iceSssColor = mix(starCol, vec3(0.65, 0.88, 1.0) * starCol, 0.55);
-						oceanDiffuseAccum += iceSssColor * (activeInt * sssWrap * 0.22);
+						oceanDiffuseAccum += iceSssColor * (activeInt * sssWrap * 0.22 * ice);
 					}
 
 					oceanDiffuseAccum += starCol * (activeInt * diffOcean);
 
 					float ndothOcean = max(0.0, dot(oceanNormal, halfVec));
 					float specCore = pow(ndothOcean, oceanShininess);
-					float specBroad = (uOceanType == 1 || uOceanType == 2)
+					float specBroad = (waterOrIce > 0.0)
 						? 0.18 * pow(ndothOcean, oceanShininess * 0.22)
 						: 0.0;
 					float specFactor = (specCore + specBroad) * oceanSpecStrength * (0.35 + 0.65 * fresnelOcean);
@@ -217,11 +250,12 @@ const PLANET_FRAGMENT_SHADER = `
 			vec3 landLit = surfaceColor * min(vec3(1.35), landDiffuseAccum) + landSpecAccum;
 			vec3 oceanLit = surfaceColor * min(vec3(1.35), oceanDiffuseAccum) + oceanSpecAccum;
 
-			if (uOceanType == 1 && effMask > 0.001) {
+			if (liquid > 0.0 && effMask > 0.001) {
 				vec3 horizonTint = mix(uOceanColor, vec3(0.75, 0.88, 1.0), 0.35);
-				oceanLit = mix(oceanLit, horizonTint * min(vec3(1.2), oceanDiffuseAccum), fresnelOcean * 0.22);
-			} else if (uOceanType == 2 && effMask > 0.001) {
-				oceanLit += vec3(0.80, 0.92, 1.0) * min(vec3(1.2), oceanDiffuseAccum) * (fresnelOcean * 0.16);
+				oceanLit = mix(oceanLit, horizonTint * min(vec3(1.2), oceanDiffuseAccum), fresnelOcean * 0.22 * liquid);
+			}
+			if (ice > 0.0 && effMask > 0.001) {
+				oceanLit += vec3(0.80, 0.92, 1.0) * min(vec3(1.2), oceanDiffuseAccum) * (fresnelOcean * 0.16 * ice);
 			}
 
 			shaded = mix(landLit, oceanLit, effMask);
@@ -389,8 +423,15 @@ export default function drawPlanet(simTime = 0) {
 	const b3d = rend.getBody3D(this);
 
 	if (!b3d.planetMesh) {
+		const eyeballOcean = this.sim.eyeballOcean;
 		const c = utils.parseColor(this.color);
-		const oc = utils.parseColor(this.oceanColor || this.color);
+		const oc = utils.parseColor(eyeballOcean?.waterColor ?? (this.oceanColor || this.color));
+		const waterTint = new THREE.Vector3(1, 1, 1);
+		if (eyeballOcean) {
+			// Recolor the ice texture where water is liquid while retaining surface detail.
+			const iceColor = utils.parseColor(eyeballOcean.iceColor);
+			waterTint.set(oc.r / iceColor.r, oc.g / iceColor.g, oc.b / iceColor.b);
+		}
 
 		let mapTexture = null;
 		let materialTexture = null;
@@ -429,7 +470,12 @@ export default function drawPlanet(simTime = 0) {
 				uHasMaterialMap: { value: Boolean(materialTexture) },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uSurfaceMode: { value: matParams.surfaceMode },
-				uOceanType: { value: matParams.oceanType },
+				uOceanType: { value: eyeballOcean ? 2 : matParams.oceanType },
+				uEyeballMeltLine: { value: eyeballOcean?.meltLine ?? 2 },
+				uEyeballVaporLine: { value: eyeballOcean?.vaporLine ?? 2 },
+				uEyeballBasinEdge: { value: eyeballOcean?.basinEdge ?? 2 },
+				uEyeballStarDir: { value: new THREE.Vector3() },
+				uEyeballWaterTint: { value: waterTint },
 				uLandRoughness: { value: matParams.landRoughness },
 				uLandMetalness: { value: matParams.landMetalness },
 				uBumpStrength: { value: matParams.bumpStrength },

@@ -14,6 +14,7 @@ import * as planetSystemGen from "./planet-system-gen.js";
 import * as migrationSim from "./migration-sim.js";
 import * as planetGen from "./planet-gen.js";
 import * as moonSystemGen from "./moon-system-gen.js";
+import { getEyeballOcean } from "./terrestrial/ocean.js";
 
 const seedInput = document.getElementById('gen_seed');
 
