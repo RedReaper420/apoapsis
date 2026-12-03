@@ -8,6 +8,38 @@ import * as atmosphere from "./atmosphere.js";
 const WATER_FREEZING_TEMPERATURE = 273.15; // K
 const ICE_THERMAL_CONDUCTIVITY = 3; // W/(m K)
 
+// Bulk silicate Earth heat production at 4.567 Gy, from McDonough et al. (2020), Table 3.
+// https://doi.org/10.1029/2019GC008865
+const RADIOGENIC_REFERENCE_AGE = 4.567; // Gy
+const RADIOGENIC_ISOTOPES = [
+	// [Half-life in Gy, reference heat production in W/kg of rock]
+	[4.468, 1.89e-12], // Uranium-238
+	[0.703, 8.1e-14],  // Uranium-235
+	[14.1, 1.97e-12],  // Thorium-232
+	[1.262, 9.48e-13], // Potassium-40
+];
+
+/**
+ * Estimates global mean radiogenic heat flux in W/m² from the mass of silicate rock.
+ * @param {T.Planet} planet
+ * @param {number} radius - Radius in meters.
+ */
+function getRadiogenicHeatFlux(planet, radius) {
+	const coreMass = planet.core?.mass;
+	const rockFraction = planet.core?.composition?.rock ?? 0;
+	if (!coreMass || rockFraction <= 0)
+		return 0;
+
+	const age = planet.age.as(T.units.Time.Gy);
+	let specificPower = 0;
+	for (const [halfLife, referencePower] of RADIOGENIC_ISOTOPES) {
+		specificPower += referencePower * 2 ** ((RADIOGENIC_REFERENCE_AGE - age) / halfLife);
+	}
+
+	const rockMass = coreMass.as(T.units.Mass.kg) * rockFraction;
+	return specificPower * rockMass / (4 * Math.PI * radius ** 2);
+}
+
 /**
  * Calculates life presense on a planet.
  * 
@@ -36,24 +68,26 @@ export function calculateLife(planet, lifeChance) {
 	if (planet.oceanCover < 0.2)
 		return lifeLevel;
 
+	const radius = planet.radius.as(T.units.Dist.m);
 	const isFrozen = planet.ocean.includes('frozen');
 	let liquidDepth = planet.oceanDepth.as(T.units.Dist.m);
 	if (planet.ocean === 'Water (frozen)') {
 		const tidalFlux = planet.F_tidal?.total ?? 0;
-		if (!Number.isFinite(tidalFlux) || tidalFlux <= 0)
+		const internalHeatFlux = tidalFlux + getRadiogenicHeatFlux(planet, radius);
+		if (!Number.isFinite(internalHeatFlux) || internalHeatFlux <= 0)
 			return lifeLevel;
 
-		// Estimate the thickness of an ice shell conducting the tidal heat flux.
+		// Estimate the thickness of an ice shell conducting the internal heat flux.
 		const surfaceTemperature = planet.temperature.as(T.units.Temp.K);
 		const temperatureDifference = Math.max(0, WATER_FREEZING_TEMPERATURE - surfaceTemperature);
-		const iceThickness = ICE_THERMAL_CONDUCTIVITY * temperatureDifference / tidalFlux;
+		const iceThickness = ICE_THERMAL_CONDUCTIVITY * temperatureDifference / internalHeatFlux;
 		liquidDepth -= iceThickness;
 	}
 	else if (isFrozen) {
 		liquidDepth /= 2;
 	}
 
-	const depthRatio = liquidDepth / planet.radius.as(T.units.Dist.m);
+	const depthRatio = liquidDepth / radius;
 	if (!(depthRatio >= 1e-4))
 		return lifeLevel;
 
