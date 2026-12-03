@@ -114,7 +114,7 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform float uEyeballVaporLine;
 	uniform float uEyeballBasinEdge;
 	uniform vec3 uEyeballStarDir;
-	uniform vec3 uEyeballWaterTint;
+	uniform vec3 uEyeballLiquidTint;
 	uniform float uLandRoughness;
 	uniform float uLandMetalness;
 	uniform float uBumpStrength;
@@ -153,7 +153,7 @@ const PLANET_FRAGMENT_SHADER = `
 		float remaining = 1.0 - vapor;
 		float newBasin = (1.0 - wetMask) * thawed * substellarRegion(cosZenith, uEyeballBasinEdge, detail);
 		float terrainShade = 0.82 + 0.34 * detail;
-		color *= mix(vec3(1.0), uEyeballWaterTint, wetMask * thawed * remaining);
+		color *= mix(vec3(1.0), uEyeballLiquidTint, wetMask * thawed * remaining);
 		color = mix(color, uBaseColor * terrainShade, wetMask * vapor);
 		color = mix(color, uOceanColor * terrainShade, newBasin * remaining);
 		wetMask = (wetMask + newBasin) * remaining;
@@ -425,12 +425,12 @@ export default function drawPlanet(simTime = 0) {
 	if (!b3d.planetMesh) {
 		const eyeballOcean = this.sim.eyeballOcean;
 		const c = utils.parseColor(this.color);
-		const oc = utils.parseColor(eyeballOcean?.waterColor ?? (this.oceanColor || this.color));
-		const waterTint = new THREE.Vector3(1, 1, 1);
+		const oc = utils.parseColor(eyeballOcean?.liquidColor ?? (this.oceanColor || this.color));
+		const liquidTint = new THREE.Vector3(1, 1, 1);
 		if (eyeballOcean) {
 			// Recolor the ice texture where water is liquid while retaining surface detail.
 			const iceColor = utils.parseColor(eyeballOcean.iceColor);
-			waterTint.set(oc.r / iceColor.r, oc.g / iceColor.g, oc.b / iceColor.b);
+			liquidTint.set(oc.r / iceColor.r, oc.g / iceColor.g, oc.b / iceColor.b);
 		}
 
 		let mapTexture = null;
@@ -475,7 +475,7 @@ export default function drawPlanet(simTime = 0) {
 				uEyeballVaporLine: { value: eyeballOcean?.vaporLine ?? 2 },
 				uEyeballBasinEdge: { value: eyeballOcean?.basinEdge ?? 2 },
 				uEyeballStarDir: { value: new THREE.Vector3() },
-				uEyeballWaterTint: { value: waterTint },
+				uEyeballLiquidTint: { value: liquidTint },
 				uLandRoughness: { value: matParams.landRoughness },
 				uLandMetalness: { value: matParams.landMetalness },
 				uBumpStrength: { value: matParams.bumpStrength },

@@ -304,7 +304,7 @@ class Renderer {
 						eyeballOcean?.iceColor ?? (body.oceanColor || '#00000000'),
 						body.color,
 						eyeballOcean?.terrainCover ?? Number(body.oceanCoverVisual || 0),
-						eyeballOcean ? 'Water (frozen)' : (body.ocean || 'Dry'),
+						eyeballOcean ? `${eyeballOcean.liquidName} (frozen)` : (body.ocean || 'Dry'),
 						1.8,
 						256,
 						128,

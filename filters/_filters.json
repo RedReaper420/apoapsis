@@ -6,7 +6,7 @@
 			{
 				"thumb": "👁️",
 				"name": "Eyeball world",
-				"desc": "Finds a tidally locked water-bearing planet with thawed or evaporated regions facing its star.",
+				"desc": "Finds a tidally locked planet with a thawed or evaporated region of water or ammonia water facing its star.",
 				"rarity": 2,
 				"script": "terrestrial/eyeball_world",
 				"pre": false,

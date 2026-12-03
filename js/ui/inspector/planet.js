@@ -528,7 +528,7 @@ export default function generatePlanetProfile(body) {
 			const eyeball = getEyeballOcean(body);
 			if (eyeball) {
 				const phases = [];
-				if (eyeball.hasLiquid) phases.push('liquid water');
+				if (eyeball.hasLiquid) phases.push(`liquid ${eyeball.liquidName.toLowerCase()}`);
 				if (eyeball.hasIce) phases.push('ice');
 				if (eyeball.canVaporize) phases.push('dry basins');
 				oceanSubstance.innerText = `Eyeball climate (${phases.join(', ')})`;

@@ -131,9 +131,12 @@ export function getEyeballOcean(planet) {
 	const host = planet.parentBody;
 	if (!(host instanceof T.Star) && !(host instanceof T.BinaryStar))
 		return null;
-	if (planet.ocean !== 'Water' && planet.ocean !== 'Water (frozen)')
+	const ammoniaWater = planet.ocean === OCEANS.ammonia.name || planet.ocean === `${OCEANS.ammonia.name} (frozen)`;
+	if (!ammoniaWater && planet.ocean !== OCEANS.water.name && planet.ocean !== `${OCEANS.water.name} (frozen)`)
 		return null;
-	const cover = planet.oceanCover;
+	const substance = ammoniaWater ? OCEANS.ammonia : OCEANS.water;
+	// The cold-ocean model records the liquid and the remaining ice as disjoint areas.
+	const cover = planet.oceanCover + (ammoniaWater ? (planet.surfaceIceCover ?? 0) : 0);
 	if (!(cover > 0 && cover <= 1))
 		return null;
 	// Older saves have the ocean type and coverage but may lack the water inventory.
@@ -146,9 +149,14 @@ export function getEyeballOcean(planet) {
 	if (!(cold > 0 && cold < hot && Number.isFinite(hot)) || !(pressure >= 0 && Number.isFinite(pressure)))
 		return null;
 
-	const canMelt = pressure > getWaterSaturationPressure(WATER_TRIPLE_TEMPERATURE) && hot > WATER_TRIPLE_TEMPERATURE;
-	const canVaporize = pressure < getWaterSaturationPressure(hot);
-	const hasIce = cold < WATER_TRIPLE_TEMPERATURE && pressure >= getWaterSaturationPressure(cold);
+	const ammoniaLimits = ammoniaWater ? getAmmoniaWaterPhaseLimits(planet, pressure) : null;
+	if (ammoniaWater && !ammoniaLimits)
+		return null;
+
+	const melt = ammoniaLimits?.melt ?? WATER_TRIPLE_TEMPERATURE;
+	const canMelt = hot > melt && (ammoniaLimits ? melt < ammoniaLimits.boil : pressure > getWaterSaturationPressure(melt));
+	const canVaporize = ammoniaLimits ? hot > ammoniaLimits.boil : pressure < getWaterSaturationPressure(hot);
+	const hasIce = cold < melt && (ammoniaLimits ? cold < ammoniaLimits.boil : pressure >= getWaterSaturationPressure(cold));
 	if (!canVaporize && !(canMelt && hasIce))
 		return null;
 
@@ -156,8 +164,8 @@ export function getEyeballOcean(planet) {
 	const coldFourth = cold ** 4;
 	const dayHeating = hot ** 4 - coldFourth;
 	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / dayHeating;
-	const meltLine = canMelt ? phaseLine(WATER_TRIPLE_TEMPERATURE) : 2;
-	const vaporLine = canVaporize ? phaseLine(getVaporizationTemperature(cold, hot, pressure)) : 2;
+	const meltLine = canMelt ? phaseLine(melt) : 2;
+	const vaporLine = canVaporize ? phaseLine(ammoniaLimits?.boil ?? getWaterVaporizationTemperature(cold, hot, pressure)) : 2;
 	const liquidEnd = Math.min(vaporLine, 1);
 	const hasLiquid = meltLine < liquidEnd;
 
@@ -169,12 +177,13 @@ export function getEyeballOcean(planet) {
 	return {
 		meltLine, vaporLine, basinEdge, hasIce, hasLiquid, canVaporize,
 		terrainCover: cover - basinCover,
-		waterColor: OCEANS.water.color,
+		liquidName: substance.name,
+		liquidColor: substance.color,
 		iceColor: WATER_ICE_COLOR
 	};
 }
 
-function getVaporizationTemperature(cold, hot, pressure) {
+function getWaterVaporizationTemperature(cold, hot, pressure) {
 	if (getWaterSaturationPressure(cold) > pressure) return cold;
 	let lower = cold;
 	let upper = Math.min(hot, WATER_CRITICAL_TEMPERATURE);
@@ -226,10 +235,15 @@ function getLiquidMethaneShare(temperature, pressure) {
 }
 
 function getLiquidAmmoniaWaterShare(planet, temperature, pressure) {
-	const iceFactor = Math.min(1, (planet.core.composition.ice * 15) ** 3);
-	const distanceFactor = Math.min(1, Math.exp(2 * (planet.genData.sma_norm - consts.PHY_DIST_SNOW_LINE)));
+	const limits = getAmmoniaWaterPhaseLimits(planet, pressure);
+	return limits ? getLiquidShare(temperature, limits.melt, limits.boil) : 0;
+}
+
+function getAmmoniaWaterPhaseLimits(planet, pressure) {
+	const iceFactor = Math.min(1, (planet.core?.composition?.ice * 15) ** 3);
+	const distanceFactor = Math.min(1, Math.exp(2 * (planet.genData?.sma_norm - consts.PHY_DIST_SNOW_LINE)));
 	const ammonia = 0.33 * iceFactor * distanceFactor;
-	if (ammonia < 0.05 || pressure <= 0) return 0;
+	if (!(ammonia >= 0.05 && pressure > 0)) return null;
 
 	// Approximate the liquidus around the 32.1% ammonia eutectic.
 	const melt = ammonia <= 0.321
@@ -238,7 +252,7 @@ function getLiquidAmmoniaWaterShare(planet, temperature, pressure) {
 	const boilAtOneAtm = 373.15 * (1 - ammonia) + 239.82 * ammonia;
 	const inverseBoil = 1 / boilAtOneAtm - consts.PHY_R_GAS * Math.log(pressure / 101325) / 35000;
 	const boil = inverseBoil > 0 ? 1 / inverseBoil : Infinity;
-	return getLiquidShare(temperature, melt, boil);
+	return { melt, boil };
 }
 
 function getLiquidShare(temperature, melt, boil) {
