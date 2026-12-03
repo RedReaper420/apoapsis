@@ -66,57 +66,6 @@ main {
 
 /*#endregion*/
 
-/*#region Background */
-
-/* Pseudo-elements defaults */
-html::before,
-html::after,
-body::before {
-	content: "";
-	position: fixed;
-	inset: 0;
-}
-
-/* Base pattern layer */
-html::before {
-	z-index: -3;
-
-	background: url("./img/stars.webp") repeat;
-	background-size: 25vw;
-}
-
-/* Animated flickering layer */
-html::after {
-	z-index: -2;
-
-	background: url("./img/stars_mirrored.webp") repeat;
-	background-size: 25vw;
-
-	animation: BkgFlickering 15s infinite linear;
-}
-@keyframes BkgFlickering {
-	0%, 100% { opacity: 0.0; }
-	25%, 75% { opacity: 0.5; }
-	50%      { opacity: 1.0; }
-}
-
-/* Scaling in portrait mode */
-@media (orientation: portrait) {
-	html::before,
-	html::after {
-		background-size: 50vh;
-	}
-}
-
-/* Background dimming */
-body::before {
-	z-index: -1;
-	
-	background: rgba(0, 0, 0, 33.3%);
-}
-
-/*#endregion*/
-
 #simCanvas {
 	touch-action: none;
 	display: block;

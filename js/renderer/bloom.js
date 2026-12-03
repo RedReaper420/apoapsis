@@ -175,7 +175,9 @@ export default class BloomPipeline {
 			fragmentShader: COMPOSITE_FRAGMENT_SHADER,
 			depthTest: false,
 			depthWrite: false,
-			transparent: false,
+			// Blend the premultiplied scene and bloom over the skybox in the backbuffer.
+			transparent: true,
+			premultipliedAlpha: true,
 			uniforms: {
 				uSceneTexture: { value: this.sceneTarget.texture },
 				uBloomTex0: { value: this.mipTargetsV[0].texture },
@@ -254,7 +256,6 @@ export default class BloomPipeline {
 		this.quadMesh.material = this.compositeMat;
 
 		renderer.setRenderTarget(null);
-		renderer.clear(true, true, false);
 		renderer.render(this.postScene, this.postCamera);
 	}
 }

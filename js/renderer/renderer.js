@@ -14,6 +14,7 @@ import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.
 import { getVegetationColor } from "../generators/terrestrial/terrestrial.js";
 import CameraController from "./camera-controller.js";
 import BloomPipeline from "./bloom.js";
+import Skybox from "./skybox.js";
 
 class Renderer {
 	constructor () {
@@ -31,6 +32,8 @@ class Renderer {
 		});
 		this.webgl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.webgl.setClearColor(0x000000, 0);
+		this.webgl.autoClear = false;
+		this.skybox = new Skybox();
 		this.bloom = new BloomPipeline(this.webgl);
 
 		this.scene = new THREE.Scene();
@@ -839,10 +842,13 @@ class Renderer {
 			this.bodyList.forEach(body => { body.drawBody(); });
 		}
 
+		this.webgl.setRenderTarget(null);
+		this.webgl.clear(true, true, false);
+		// Keep a perspective view of the sky even in the orthographic system overview.
+		this.skybox.render(this.webgl, this.cameraController.perspectiveCamera, timestamp);
 		if (this.setting_enableBloom && this.bloom) {
 			this.bloom.render(this.scene, this.cameraController.activeCamera);
 		} else {
-			this.webgl.setRenderTarget(null);
 			this.webgl.render(this.scene, this.cameraController.activeCamera);
 		}
 	}
