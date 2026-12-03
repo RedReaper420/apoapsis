@@ -121,6 +121,8 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform float uEyeballBasinEdge;
 	uniform vec3 uEyeballStarDir;
 	uniform vec3 uEyeballLiquidTint;
+	uniform vec2 uLavaTemperatureFourth; // Nightside and substellar temperatures raised to the fourth power
+	uniform vec2 uLavaPhaseTemperatures;  // Onset of melting and transition to mobile magma
 	uniform float uLandRoughness;
 	uniform float uLandMetalness;
 	uniform float uBumpStrength;
@@ -171,6 +173,18 @@ const PLANET_FRAGMENT_SHADER = `
 		}
 	}
 
+	void applyLavaClimate(inout vec3 color, out float meltMask, inout float feature, vec2 grad) {
+		float cosine = clamp(dot(normalize(vRelScenePos), uEyeballStarDir), 0.0, 1.0);
+		float temperature = sqrt(sqrt(mix(uLavaTemperatureFourth.x, uLavaTemperatureFourth.y, cosine)));
+		float relief = mix(feature, clamp(length(grad), 0.0, 1.0), 0.30);
+		float localMeltingTemperature = temperature - (relief - 0.5) * 48.0;
+		meltMask = smoothstep(uLavaPhaseTemperatures.x, uLavaPhaseTemperatures.y, localMeltingTemperature);
+		float heat = smoothstep(uLavaPhaseTemperatures.x, uLavaPhaseTemperatures.y + 850.0, temperature);
+		feature = mix(heat, relief, 0.20);
+		vec3 lavaColor = uOceanColor * mix(0.18, 0.85, pow(feature, 1.4));
+		color = mix(color, lavaColor, meltMask);
+	}
+
 	vec3 shadeTerrestrial(
 		vec3 surfaceColor,
 		vec3 geomNormal,
@@ -187,7 +201,7 @@ const PLANET_FRAGMENT_SHADER = `
 
 		float waterOrIce = (uOceanType == 1 || uOceanType == 2) ? 1.0 : 0.0;
 		float liquid = (uOceanType == 1) ? 1.0 : 0.0;
-		if (dot(uEyeballStarDir, uEyeballStarDir) > 0.5) {
+		if (uOceanType != 3 && dot(uEyeballStarDir, uEyeballStarDir) > 0.5) {
 			applyEyeballClimate(surfaceColor, effMask, liquid, featureVal);
 		}
 		float ice = waterOrIce - liquid;
@@ -354,13 +368,15 @@ const PLANET_FRAGMENT_SHADER = `
 		vec2 grad = (matSample.rg - 0.5) * 2.0 * poleFade;
 		float featureVal = matSample.b;
 		float oceanMask = matSample.a;
+		bool localLava = uLavaTemperatureFourth.y > 0.0;
+		if (localLava) applyLavaClimate(surfaceColor, oceanMask, featureVal, grad);
 
 		vec3 shaded = (uSurfaceMode == 0)
 			? shadeTerrestrial(surfaceColor, geomNormal, tangent, bitangent, viewDir, ndotv, grad, featureVal, oceanMask)
 			: shadeGasPlanet(surfaceColor, geomNormal, tangent, bitangent, ndotv, grad, featureVal);
 
 		// Thermal glow for super-hot (>700K) planets and Brown Dwarfs
-		if (uGlowColor.a > 0.001) {
+		if (!localLava && uGlowColor.a > 0.001) {
 			float centerFactor = clamp(ndotv, 0.0, 1.0);
 			vec3 hotCore = mix(uGlowColor.rgb, vec3(1.0, 0.95, 0.55), pow(centerFactor, 2.0) * 0.6);
 			float trans = (uSurfaceMode == 1) ? mix(1.35, 0.55, featureVal) : mix(1.15, 0.80, featureVal);
@@ -449,10 +465,11 @@ export default function drawPlanet(simTime = 0) {
 
 	if (!b3d.planetMesh) {
 		const eyeballOcean = this.sim.eyeballOcean;
+		const lavaClimate = eyeballOcean?.lavaClimate;
 		const c = utils.parseColor(this.color);
 		const oc = utils.parseColor(eyeballOcean?.liquidColor ?? (this.oceanColor || this.color));
 		const liquidTint = new THREE.Vector3(1, 1, 1);
-		if (eyeballOcean) {
+		if (eyeballOcean?.iceColor) {
 			// Recolor the ice texture where the ocean is liquid while retaining surface detail.
 			const iceColor = utils.parseColor(eyeballOcean.iceColor);
 			liquidTint.set(oc.r / iceColor.r, oc.g / iceColor.g, oc.b / iceColor.b);
@@ -493,12 +510,14 @@ export default function drawPlanet(simTime = 0) {
 				uHasWaterIceMap: { value: Boolean(waterIceTexture) },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uSurfaceMode: { value: matParams.surfaceMode },
-				uOceanType: { value: eyeballOcean ? 2 : matParams.oceanType },
+				uOceanType: { value: lavaClimate ? 3 : (eyeballOcean ? 2 : matParams.oceanType) },
 				uEyeballMeltLine: { value: eyeballOcean?.meltLine ?? 2 },
 				uEyeballVaporLine: { value: eyeballOcean?.vaporLine ?? 2 },
 				uEyeballBasinEdge: { value: eyeballOcean?.basinEdge ?? 2 },
 				uEyeballStarDir: { value: new THREE.Vector3() },
 				uEyeballLiquidTint: { value: liquidTint },
+				uLavaTemperatureFourth: { value: new THREE.Vector2(lavaClimate?.coldFourth ?? 0, lavaClimate?.hotFourth ?? 0) },
+				uLavaPhaseTemperatures: { value: new THREE.Vector2(lavaClimate?.solidus ?? 0, lavaClimate?.flowTemperature ?? 0) },
 				uLandRoughness: { value: matParams.landRoughness },
 				uLandMetalness: { value: matParams.landMetalness },
 				uBumpStrength: { value: matParams.bumpStrength },

@@ -300,12 +300,14 @@ class Renderer {
 			if (body instanceof T.Planet) {
 				const planetMapSeed = body.genData?.seed || body.name;
 				const vegColor = body.vegetationColor ?? getVegetationColor(body);
+				let oceanType = body.ocean || 'Dry';
+				if (eyeballOcean) oceanType = eyeballOcean.lavaClimate ? 'Dry' : `${eyeballOcean.liquidName} (frozen)`;
 				surfaceMap = (body.type === T.planetTypes.Terrestrial)
 					? generateSphericalPlanetMap(
 						eyeballOcean?.iceColor ?? (body.oceanColor || '#00000000'),
 						body.color,
 						eyeballOcean?.terrainCover ?? Number(body.oceanCoverVisual || 0),
-						eyeballOcean ? `${eyeballOcean.liquidName} (frozen)` : (body.ocean || 'Dry'),
+						oceanType,
 						1.8,
 						256,
 						128,

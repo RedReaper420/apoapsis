@@ -14,6 +14,9 @@ const METHANE_TRIPLE_PRESSURE = 11696;
 const METHANE_CRITICAL_TEMPERATURE = 190.564;
 const METHANE_CRITICAL_PRESSURE = 4599200;
 const METHANE_ICE_COLOR = '#eadcc6';
+// Representative onset of silicate melting and transition to mobile magma.
+const LAVA_SOLIDUS = 1500;
+const LAVA_FLOW_TEMPERATURE = 1670;
 
 // The Earth's ocean covers 71% of its surface at a mass fraction of 0.00022.
 const FULL_OCEAN_MASS_FRACTION = 0.00067;
@@ -140,14 +143,36 @@ export function getEyeballOcean(planet) {
 	const host = planet.parentBody;
 	if (!(host instanceof T.Star) && !(host instanceof T.BinaryStar))
 		return null;
+	const cold = planet.temperature_min?.as?.(T.units.Temp.K);
+	const hot = planet.temperature_max?.as?.(T.units.Temp.K);
+	if (!(cold > 0 && cold < hot && Number.isFinite(hot)))
+		return null;
+
+	// The dayside T^4 rises with the cosine of the angle from the substellar point.
+	const coldFourth = cold ** 4;
+	const hotFourth = hot ** 4;
+	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / (hotFourth - coldFourth);
+	if ((planet.ocean === 'Dry' || planet.ocean === OCEANS.lava.name) && planet.core?.composition?.rock > 0
+		&& cold < LAVA_SOLIDUS && hot > LAVA_FLOW_TEMPERATURE) {
+		return {
+			liquidName: OCEANS.lava.name,
+			liquidColor: OCEANS.lava.color,
+			terrainCover: 0,
+			lavaClimate: {
+				coldFourth, hotFourth,
+				solidus: LAVA_SOLIDUS,
+				flowTemperature: LAVA_FLOW_TEMPERATURE,
+				oceanCover: (1 - phaseLine(LAVA_FLOW_TEMPERATURE)) / 2
+			}
+		};
+	}
+
 	const oceanName = planet.ocean?.replace(/ \(frozen\)$/, '');
 	if (oceanName !== OCEANS.water.name && oceanName !== OCEANS.ammonia.name && oceanName !== OCEANS.methane.name)
 		return null;
 
-	const cold = planet.temperature_min?.as?.(T.units.Temp.K);
-	const hot = planet.temperature_max?.as?.(T.units.Temp.K);
 	const pressure = planet.atmosphere?.pressure?.as?.(T.units.Press.Pa);
-	if (!(cold > 0 && cold < hot && Number.isFinite(hot)) || !(pressure >= 0 && Number.isFinite(pressure)))
+	if (!(pressure >= 0 && Number.isFinite(pressure)))
 		return null;
 
 	// A globally frozen planet can expose its modeled methane inventory where the dayside thaws.
@@ -179,10 +204,6 @@ export function getEyeballOcean(planet) {
 	if (!canVaporize && !(canMelt && hasIce))
 		return null;
 
-	// The dayside T^4 rises with the cosine of the angle from the substellar point.
-	const coldFourth = cold ** 4;
-	const dayHeating = hot ** 4 - coldFourth;
-	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / dayHeating;
 	const meltLine = canMelt ? phaseLine(melt) : 2;
 	const vaporLine = canVaporize ? phaseLine(phaseLimits?.boil ?? getWaterVaporizationTemperature(cold, hot, pressure)) : 2;
 	const liquidEnd = Math.min(vaporLine, 1);

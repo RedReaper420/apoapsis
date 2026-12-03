@@ -526,7 +526,10 @@ export default function generatePlanetProfile(body) {
 			//#region | Ocean substance
 			const oceanSubstance = planet.querySelector('#oceanSubstance');
 			const eyeball = getEyeballOcean(body);
-			if (eyeball) {
+			const lavaClimate = eyeball?.lavaClimate;
+			if (lavaClimate) {
+				oceanSubstance.innerText = 'Eyeball climate (lava, solid rock)';
+			} else if (eyeball) {
 				const phases = [];
 				if (eyeball.hasLiquid) phases.push(`liquid ${eyeball.liquidName.toLowerCase()}`);
 				if (eyeball.hasIce) phases.push(eyeball.liquidName === 'Methane' ? 'methane ice' : 'ice');
@@ -541,15 +544,19 @@ export default function generatePlanetProfile(body) {
 			//#region | Ocean cover
 			const oceanCover = planet.querySelector('#oceanCover');
 			const oceanCoverBar = planet.querySelector('#oceanCoverBar');
-			const oceanCoverPercent = (eyeball?.inferredOcean?.oceanCover ?? body.oceanCover) * 100;
+			const oceanCoverPercent = (lavaClimate?.oceanCover ?? eyeball?.inferredOcean?.oceanCover ?? body.oceanCover) * 100;
 			oceanCover.innerText = (oceanCoverPercent < 100 ? oceanCoverPercent.toPrecision(3) : oceanCoverPercent.toFixed(0)) + '%';
 			oceanCoverBar.style = `width: ${oceanCover.innerText};`;
 			//#endregion
 
 			//#region | Ocean depth
 			const oceanDepth = planet.querySelector('#oceanDepth');
-			const oceanDepth_km = (eyeball?.inferredOcean?.oceanDepth ?? body.oceanDepth).as(T.units.Dist.km);
-			oceanDepth.innerText = (oceanDepth_km < 10 ? oceanDepth_km.toPrecision(2) : oceanDepth_km.toFixed(0)) + ' km';
+			if (lavaClimate) {
+				oceanDepth.closest('tr').remove();
+			} else {
+				const oceanDepth_km = (eyeball?.inferredOcean?.oceanDepth ?? body.oceanDepth).as(T.units.Dist.km);
+				oceanDepth.innerText = (oceanDepth_km < 10 ? oceanDepth_km.toPrecision(2) : oceanDepth_km.toFixed(0)) + ' km';
+			}
 			//#endregion
 		}
 		else {

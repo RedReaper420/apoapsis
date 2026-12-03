@@ -6,7 +6,7 @@
 			{
 				"thumb": "👁️",
 				"name": "Eyeball world",
-				"desc": "Finds a tidally locked planet with a star-facing region of thawed or evaporated water, ammonia water or methane.",
+				"desc": "Finds a tidally locked planet with a star-facing region of thawed or evaporated volatiles or molten rock.",
 				"rarity": 2,
 				"script": "terrestrial/eyeball_world",
 				"pre": false,
@@ -24,7 +24,7 @@
 			{
 				"thumb": "🟠",
 				"name": "Lava world",
-				"desc": "Finds a hot terrestrial planet having a lava ocean.",
+				"desc": "Finds a terrestrial planet with a lava ocean or localized substellar magma.",
 				"rarity": 7,
 				"script": "terrestrial/lava_world",
 				"pre": false,
