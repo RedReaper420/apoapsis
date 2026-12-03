@@ -151,17 +151,18 @@ export function calculateAlbedo(planet, surface = planet) {
 	const albedo_surface = albedo_land * (1 - surface.oceanCover - iceCover)
 		+ albedo_ocean * surface.oceanCover + 0.7 * iceCover;
 
+	const pressure = surface.atmosphere.pressure.as(T.units.Press.atm);
 	let albedo_atmosphere_comp = 0;
 	for (const [gas, fraction] of Object.entries(surface.atmosphere.composition)) {
 		const albedo = GAS_ALBEDO[gas];
 		if (!albedo || fraction <= 0) continue;
 		
-		albedo_atmosphere_comp += albedo * Math.pow(fraction, 1/3);
+		// Scale each contribution by its own column, using the existing 0.01 atm optical depth scale.
+		const partialPressure = pressure * fraction;
+		const reflectanceFactor = -Math.expm1(-partialPressure / 0.01);
+		albedo_atmosphere_comp += albedo * Math.pow(fraction, 1/3) * reflectanceFactor;
 	}
 	albedo_atmosphere_comp = Math.min(0.8, albedo_atmosphere_comp) + Math.pow(Math.max(0, albedo_atmosphere_comp - 0.8), 3);
-	const pressure = surface.atmosphere.pressure.as(T.units.Press.atm);
-	// A thin column cannot reflect as much light as an optically thick atmosphere.
-	albedo_atmosphere_comp *= -Math.expm1(-pressure / 0.01);
 	const albedo_atmosphere_press = 0.5 * (1 - Math.exp(-0.05 * pressure));
 	const albedo_atmosphere = Math.max(albedo_atmosphere_comp, albedo_atmosphere_press);
 

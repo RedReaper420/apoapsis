@@ -65,14 +65,9 @@ export function generateAtmosphere(planet) {
 	planet.temperature = new T.Value(T_surf, T.units.Temp.K);
 	
 	let compositionRaw = {};
-	if (T_surf > 1200) {
-		compositionRaw = {
-			SiO2: prng.range(0.50, 0.70),
-			 SO2: prng.range(0.10, 0.30),
-			  CO: prng.range(0.05, 0.20),
-		};
-	}
-	else if (T_surf > 600) {
+	// This pressure model estimates volatile outgassing. Rock vapor requires
+	// a separate vapor-pressure equilibrium with the surface.
+	if (T_surf > 600) {
 		if (f_ice < 0.05) {
 			compositionRaw = {
 				CO2: prng.range(0.85, 0.95),
