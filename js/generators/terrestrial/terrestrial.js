@@ -5,6 +5,14 @@ import consts from "../../data/consts.js";
 import * as ocean from "./ocean.js";
 import * as atmosphere from "./atmosphere.js";
 
+const GAS_ALBEDO = {
+	H2O: 0.65,
+	CH4: 0.35,
+	NH3: 0.55,
+	SO2: 0.85,
+	SiO2: 0.5,
+};
+
 /**
  * Calculates maximal mountain height for a planet.
  * @param {T.Planet} planet 
@@ -143,17 +151,9 @@ export function calculateAlbedo(planet, surface = planet) {
 	const albedo_surface = albedo_land * (1 - surface.oceanCover - iceCover)
 		+ albedo_ocean * surface.oceanCover + 0.7 * iceCover;
 
-	const gasConfig = {
-		H2O: 0.65,
-		CH4: 0.35,
-		NH3: 0.55,
-		SO2: 0.85,
-		SiO2: 0.5,
-	};
-
 	let albedo_atmosphere_comp = 0;
 	for (const [gas, fraction] of Object.entries(surface.atmosphere.composition)) {
-		const albedo = gasConfig[gas];
+		const albedo = GAS_ALBEDO[gas];
 		if (!albedo || fraction <= 0) continue;
 		
 		albedo_atmosphere_comp += albedo * Math.pow(fraction, 1/3);
@@ -312,35 +312,39 @@ export function setOcean(planet, previousTemperature) {
 	ocean.setOceanAppearance(planet, previousOcean);
 }
 
-export function calculateSurfaceClimate(planet, gasMasses, surfaceWaterMass, previousTemperature) {
-	const calculateOcean = ocean.createOceanModel(planet, gasMasses, surfaceWaterMass);
+export function calculateSurfaceClimate(planet, gasMasses, surfaceWaterMass, previousTemperature, pressurePerMass) {
+	const calculateOcean = ocean.createOceanModel(planet, gasMasses, surfaceWaterMass, pressurePerMass);
 	const blackBodyTemperature = planet.temperature_bb?.as(T.units.Temp.K);
 	const tidalFlux = planet.F_tidal?.total ?? 0;
 	const initialTemperature = blackBodyTemperature === undefined
 		? planet.temperature_eff.as(T.units.Temp.K)
 		: calculateEffectiveTemperature(blackBodyTemperature, tidalFlux);
 	const evaluateClimate = trialTemperature => {
-		const state = calculateOcean(trialTemperature);
-		const albedo = calculateAlbedo(planet, state);
+		const surface = calculateOcean(trialTemperature);
+		const albedo = calculateAlbedo(planet, surface);
 		const equilibriumTemperature = blackBodyTemperature === undefined
-			? planet.temperature_eq
-			: new T.Value(blackBodyTemperature * (1 - albedo) ** 0.25, T.units.Temp.K);
-		const effectiveTemperature = blackBodyTemperature === undefined
+			? undefined
+			: blackBodyTemperature * (1 - albedo) ** 0.25;
+		const effectiveTemperature = equilibriumTemperature === undefined
 			? initialTemperature
-			: calculateEffectiveTemperature(equilibriumTemperature.value, tidalFlux);
-		const temperature = atmosphere.calculateSurfaceTemperature(effectiveTemperature, state.atmosphere);
+			: calculateEffectiveTemperature(equilibriumTemperature, tidalFlux);
+		const temperature = atmosphere.calculateSurfaceTemperature(effectiveTemperature, surface.atmosphere);
 		return {
-			...state,
-			albedo,
-			temperature_eq: equilibriumTemperature,
-			temperature_eff: new T.Value(effectiveTemperature, T.units.Temp.K),
-			temperature: new T.Value(temperature, T.units.Temp.K),
+			surface, albedo, equilibriumTemperature, effectiveTemperature, temperature,
 			residual: temperature - trialTemperature,
 		};
 	};
 
-	const { residual, ...state } = solveClimate(evaluateClimate, previousTemperature ?? initialTemperature);
-	return state;
+	const result = solveClimate(evaluateClimate, previousTemperature ?? initialTemperature);
+	return {
+		...result.surface,
+		albedo: result.albedo,
+		temperature_eq: result.equilibriumTemperature === undefined
+			? planet.temperature_eq
+			: new T.Value(result.equilibriumTemperature, T.units.Temp.K),
+		temperature_eff: new T.Value(result.effectiveTemperature, T.units.Temp.K),
+		temperature: new T.Value(result.temperature, T.units.Temp.K),
+	};
 }
 
 export function calculateEffectiveTemperature(equilibriumTemperature, tidalFlux) {

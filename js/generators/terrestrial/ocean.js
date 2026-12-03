@@ -32,13 +32,18 @@ export function initializeSurfaceWater(planet) {
 	planet.surfaceWaterMass = getSurfaceWaterMass(planet, gasMasses.H2O ?? 0);
 }
 
-export function createOceanModel(planet, gasMasses, surfaceWaterMass) {
-	const partitionWater = createWaterPartition(planet, gasMasses, surfaceWaterMass);
-	const planetMass = planet.mass.as(T.units.Mass.kg);
+export function createOceanModel(planet, gasMasses, surfaceWaterMass, pressurePerMass) {
+	const partitionWater = createWaterPartition(planet, gasMasses, surfaceWaterMass, pressurePerMass);
+	const geometry = {
+		mass: planet.mass.as(T.units.Mass.kg),
+		area: 4 * Math.PI * planet.radius.as(T.units.Dist.m) ** 2,
+		gravity: planet.g.as(T.units.Acc.m_s2),
+		mountainHeight: planet.mountainHeight?.as(T.units.Dist.m) ?? Infinity,
+	};
 	return temperature => {
 		const water = partitionWater(temperature);
 		const pressure = water.atmosphere.pressure.as(T.units.Press.Pa);
-		const ocean = calculateOcean(planet, temperature, pressure, water.surfaceWaterMass / planetMass);
+		const ocean = calculateOcean(planet, geometry, temperature, pressure, water.surfaceWaterMass / geometry.mass);
 		return { ...ocean, ...water };
 	};
 }
@@ -47,6 +52,7 @@ export function createWaterPartition(
 	planet,
 	gasMasses = atmosphere.getGasMasses(planet.atmosphere.composition, planet.atmosphere.mass.as(T.units.Mass.kg)),
 	surfaceWaterMass = planet.surfaceWaterMass,
+	pressurePerMass = atmosphere.getPressurePerMass(planet),
 ) {
 	const { H2O: initialVaporMass = 0, ...dryGasMasses } = gasMasses;
 	const waterBudget = (surfaceWaterMass ?? getSurfaceWaterMass(planet, initialVaporMass)) + initialVaporMass;
@@ -56,7 +62,6 @@ export function createWaterPartition(
 		dryMass += mass;
 		dryGasEquivalent += mass * WATER_MOLAR_MASS / atmosphere.getMolarMass(gas);
 	}
-	const pressurePerMass = atmosphere.getPressurePerMass(planet);
 
 	return temperature => {
 		const vaporMass = getWaterVaporMass(temperature, waterBudget, dryMass, dryGasEquivalent, pressurePerMass);
@@ -117,23 +122,23 @@ export function getWaterSaturationPressure(temperature) {
 	return 22064000 * Math.exp(exponent);
 }
 
-function calculateOcean(planet, temperature, pressure, waterFraction) {
+function calculateOcean(planet, geometry, temperature, pressure, waterFraction) {
 	const lavaFraction = planet.core.composition.rock * 0.001 * Math.max(0, (temperature - 1000) / 400);
 	if (lavaFraction > 0)
-		return getOceanProperties(planet, OCEANS.lava, lavaFraction);
+		return getOceanProperties(geometry, OCEANS.lava, lavaFraction);
 	if (temperature < WATER_TRIPLE_TEMPERATURE)
-		return calculateColdOcean(planet, temperature, pressure, waterFraction);
-	if (waterFraction > 0) return getOceanProperties(planet, OCEANS.water, waterFraction);
+		return calculateColdOcean(planet, geometry, temperature, pressure, waterFraction);
+	if (waterFraction > 0) return getOceanProperties(geometry, OCEANS.water, waterFraction);
 	return drySurface();
 }
 
-function calculateColdOcean(planet, temperature, pressure, waterFraction) {
+function calculateColdOcean(planet, geometry, temperature, pressure, waterFraction) {
 	const methaneShare = getLiquidMethaneShare(temperature, pressure);
 	const ammoniaShare = getLiquidAmmoniaWaterShare(planet, temperature, pressure);
 	const methaneFraction = planet.core.composition.ice * 0.005;
-	const methane = getPartialOcean(planet, OCEANS.methane, methaneFraction, methaneShare);
-	const ammonia = getPartialOcean(planet, OCEANS.ammonia, waterFraction, ammoniaShare);
-	const ice = waterFraction > 0 ? getOceanProperties(planet, OCEANS.water, waterFraction, true) : drySurface();
+	const methane = getPartialOcean(geometry, OCEANS.methane, methaneFraction, methaneShare);
+	const ammonia = getPartialOcean(geometry, OCEANS.ammonia, waterFraction, ammoniaShare);
+	const ice = waterFraction > 0 ? getOceanProperties(geometry, OCEANS.water, waterFraction, true) : drySurface();
 	const methaneCover = methane?.oceanCover ?? 0;
 	const ammoniaCover = ammonia?.oceanCover ?? 0;
 	const summedCover = methaneCover + ammoniaCover;
@@ -177,21 +182,19 @@ function getLiquidShare(temperature, melt, boil) {
 	return utils.clamp(Math.min(temperature - melt, boil - temperature) / 2, 0, 1);
 }
 
-function getPartialOcean(planet, substance, fraction, liquidShare) {
+function getPartialOcean(geometry, substance, fraction, liquidShare) {
 	if (fraction === 0 || liquidShare === 0) return undefined;
-	const ocean = getOceanProperties(planet, substance, fraction);
+	const ocean = getOceanProperties(geometry, substance, fraction);
 	ocean.oceanCover *= liquidShare;
 	ocean.oceanDepth.value *= liquidShare;
 	return ocean;
 }
 
-function getOceanProperties(planet, substance, fraction, frozen = false) {
-	const mass = planet.mass.as(T.units.Mass.kg) * fraction;
-	const radius = planet.radius.as(T.units.Dist.m);
-	const g = planet.g.as(T.units.Acc.m_s2);
-	const depth = mass / (4 * Math.PI * radius ** 2 * substance.density);
-	const compressedDepth = depth * (1 - depth * g / (2 * substance.bulk));
-	const flooded = compressedDepth > (planet.mountainHeight?.as(T.units.Dist.m) ?? Infinity);
+function getOceanProperties(geometry, substance, fraction, frozen = false) {
+	const mass = geometry.mass * fraction;
+	const depth = mass / (geometry.area * substance.density);
+	const compressedDepth = depth * (1 - depth * geometry.gravity / (2 * substance.bulk));
+	const flooded = compressedDepth > geometry.mountainHeight;
 
 	return {
 		ocean: frozen ? substance.name + ' (frozen)' : substance.name,

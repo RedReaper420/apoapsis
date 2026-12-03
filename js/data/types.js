@@ -84,16 +84,19 @@ export const units = Object.freeze({
 	})
 });
 
-const unitTypes = [
-	units.GROUPS.Dist, 
-	units.GROUPS.Mass, 
-	units.GROUPS.Dens,
-	units.GROUPS.Press,
-	units.GROUPS.Time, 
-	units.GROUPS.Spd, 
-	units.GROUPS.Acc,
-	units.GROUPS.Temp,
-];
+const unitTypes = Object.values(units.GROUPS);
+const unitGroups = new Map(
+	Object.entries(units.GROUPS).flatMap(([name, group]) =>
+		Object.values(units[name]).map(unit => [unit, group])
+	)
+);
+
+const siUnits = new Map([
+	[units.GROUPS.Dist, units.Dist.m],
+	[units.GROUPS.Mass, units.Mass.kg],
+	[units.GROUPS.Time, units.Time.s],
+	[units.GROUPS.Spd, units.Spd.m_s],
+]);
 
 const unitValues = new Map([
 	// Distance
@@ -219,12 +222,17 @@ export class Value {
 		if (targetUnit === undefined) return this.value;
 		if (targetUnit === this.unit) return this.value;
 
-		// Determining unit types and checking if they're the same
-		let unitType = ''; let tarUnitType = '';
-		unitTypes.forEach(type => {
-			if (this.unit.startsWith(type)) unitType = type;
-			if (targetUnit.startsWith(type)) tarUnitType = type;
-		});
+		let unitType = unitGroups.get(this.unit);
+		let tarUnitType = unitGroups.get(targetUnit);
+		if (unitType === undefined || tarUnitType === undefined) {
+			// Keep prefix-based handling for units outside the current enum.
+			unitType = '';
+			tarUnitType = '';
+			for (const type of unitTypes) {
+				if (this.unit.startsWith(type)) unitType = type;
+				if (targetUnit.startsWith(type)) tarUnitType = type;
+			}
+		}
 		if (unitType !== tarUnitType)
 			throw new Error(`Incompatable unit types. (Initial: '${unitType}', Target: '${tarUnitType}')`);
 
@@ -238,15 +246,8 @@ export class Value {
 		}
 		else {
 			// Other types conversion
-			const siUnit = new Map([
-				[units.GROUPS.Dist, units.Dist.m],
-				[units.GROUPS.Mass, units.Mass.kg],
-				[units.GROUPS.Time, units.Time.s],
-				[units.GROUPS.Spd, units.Spd.m_s]
-			]);
-
 			let convertedValue = this.value;
-			if (this.unit !== siUnit.get(unitType))
+			if (this.unit !== siUnits.get(unitType))
 				convertedValue *= unitValues.get(this.unit); // From original unit to SI unit
 			convertedValue /= unitValues.get(targetUnit); // From SI unit to target unit
 			return convertedValue;

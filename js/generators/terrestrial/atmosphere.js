@@ -224,31 +224,34 @@ export function setSurfaceTemperature(planet) {
 	planet.temperature = new T.Value(temperature, T.units.Temp.K);
 }
 
+// Greenhouse coefficients and saturation powers. Hydrogen's coefficient depends on total pressure.
+const GREENHOUSE_PARAMS = {
+	CO2: { k: 0.85, alpha: 0.7 },
+	H2O: { k: 1.50, alpha: 0.8 },
+	CH4: { k: 2.10, alpha: 0.6 },
+	NH3: { k: 3.50, alpha: 0.5 },
+	SO2: { k: 1.20, alpha: 0.6 },
+	CO:  { k: 0.10, alpha: 0.8 },
+	H2:  { alpha: 1.3 },
+};
+
 export function calculateSurfaceTemperature(effectiveTemperature, { pressure, composition }) {
 	const totalPressureAtm = pressure.as(T.units.Press.atm);
-
-	// Greenhouse coefficients (k_i) and saturation powers (alpha_i)
-	const greenhouseParams = {
-		CO2: { k: 0.85, alpha: 0.7 },
-		H2O: { k: 1.50, alpha: 0.8 },
-		CH4: { k: 2.10, alpha: 0.6 },
-		NH3: { k: 3.50, alpha: 0.5 },
-		SO2: { k: 1.20, alpha: 0.6 },
-		CO:  { k: 0.10, alpha: 0.8 },
-		H2:  { k: 0.05 + 0.45 * (1 / (1 + Math.exp(-2 * (totalPressureAtm - 3)))), alpha: 1.3 } // CIA effect at high pressure
-	};
 
 	let totalTau = 0;
 
 	for (const [gas, fraction] of Object.entries(composition)) {
-		const params = greenhouseParams[gas];
+		const params = GREENHOUSE_PARAMS[gas];
 		if (!params || fraction <= 0) continue;
 
 		// Partial pressure in atm
 		const pPartial = totalPressureAtm * fraction;
 		
 		// Optical depth contribution
-		const tau_i = params.k * Math.pow(pPartial, params.alpha);
+		const coefficient = gas === 'H2'
+			? 0.05 + 0.45 * (1 / (1 + Math.exp(-2 * (totalPressureAtm - 3)))) // CIA effect at high pressure
+			: params.k;
+		const tau_i = coefficient * Math.pow(pPartial, params.alpha);
 		totalTau += tau_i;
 	}
 

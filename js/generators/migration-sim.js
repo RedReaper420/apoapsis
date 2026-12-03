@@ -52,7 +52,9 @@ export function simulateMigration(settings, starsArray) {
 			let isGrandTackTriggered = false;
 			
 			const starAgeYears = star.age.as(T.units.Time.y);
+			const starMassKg = star.mass.as(T.units.Mass.kg);
 			const totalDiscreteSteps = Math.round(Math.min(diskLifetimeYears, starAgeYears) / TIME_STEP_YEARS);
+			const orbitDistances = [];
 
 			for (let step = 0; step < totalDiscreteSteps; step++) {
 				// Exponential gas dispersion over time
@@ -103,7 +105,7 @@ export function simulateMigration(settings, starsArray) {
 								settings,
 								planet,
 								validNextPlanet,
-								star,
+								starMassKg,
 								isLastSimulationStep,
 								step,
 								planetRngMap
@@ -125,11 +127,7 @@ export function simulateMigration(settings, starsArray) {
 				}
 
 				// 3.5. Re-index bodies by orbits distance Post-Step
-				star.bodies.sort((bodyA, bodyB) => {
-					const distanceA = bodyA.sma.as(T.units.Dist.m);
-					const distanceB = bodyB.sma.as(T.units.Dist.m);
-					return distanceA - distanceB;
-				}); 
+				sortMigrationOrbits(star.bodies, orbitDistances);
 			}
 		});
 	});
@@ -162,6 +160,27 @@ export function simulateMigration(settings, starsArray) {
 			star.bodies[i].genData.neighborNext = i < (star.bodies.length - 1) ? star.bodies[i + 1] : null;
 		}
 	});
+}
+
+function sortMigrationOrbits(bodies, orbitDistances) {
+	if (bodies.length < 2) return;
+
+	let needsSort = false;
+	let previous = -Infinity;
+	for (let i = 0; i < bodies.length; i++) {
+		const distance = bodies[i].sma.as(T.units.Dist.m);
+		orbitDistances[i] = distance;
+		if (distance < previous || Number.isNaN(distance)) needsSort = true;
+		previous = distance;
+	}
+
+	if (!needsSort) return;
+
+	const distanceByBody = new Map();
+	for (let i = 0; i < bodies.length; i++) {
+		distanceByBody.set(bodies[i], orbitDistances[i]);
+	}
+	bodies.sort((a, b) => distanceByBody.get(a) - distanceByBody.get(b));
 }
 
 /**
@@ -234,13 +253,16 @@ function applyMigration(settings, planet, diskDensity, timeStepYears, isGrandTac
  * @param {T.GeneratorSettings} settings - Context generation configuration.
  * @param {T.Planet} planet - The primary interacting planet.
  * @param {T.Planet} nextPlanet - The adjacent encountering planet.
- * @param {T.Star|T.BinaryStar} star - Host center of gravity.
+ * @param {number} starMassKg - Mass of the host star or binary in kg.
  * @param {boolean} isFinalStep - True if this is the final discrete simulation step.
  */
-function resolveCloseEncounter(settings, planet, nextPlanet, star, isFinalStep, step = 0, planetRngMap = undefined) {
-	const mutualHillSphere = getMutualHillSphere(planet, nextPlanet, star);
-	const orbitalDistanceAU = Math.abs(planet.sma.as(T.units.Dist.m) - nextPlanet.sma.as(T.units.Dist.m));
-	const k = orbitalDistanceAU / mutualHillSphere.as(T.units.Dist.m);
+function resolveCloseEncounter(settings, planet, nextPlanet, starMassKg, isFinalStep, step = 0, planetRngMap = undefined) {
+	const smaMeters = planet.sma.as(T.units.Dist.m);
+	const nextSmaMeters = nextPlanet.sma.as(T.units.Dist.m);
+	const averageSmaMeters = (smaMeters + nextSmaMeters) / 2;
+	const totalMassKg = planet.mass.as(T.units.Mass.kg) + nextPlanet.mass.as(T.units.Mass.kg);
+	const hillRadiusMeters = averageSmaMeters * Math.pow(totalMassKg / (3 * starMassKg), 1 / 3);
+	const k = Math.abs(smaMeters - nextSmaMeters) / hillRadiusMeters;
 	
 	if (k > settings.planet_orbit_migration_hill_safety_factor)
 		return;
@@ -311,30 +333,6 @@ function resolveCloseEncounter(settings, planet, nextPlanet, star, isFinalStep, 
 				break;
 		}
 	});
-}
-
-/**
- * Calculates the mutual Hill sphere radius between two adjacent planetary bodies.
- * 
- * @param {T.Planet} planet1 - First planetary body.
- * @param {T.Planet} planet2 - Second planetary body.
- * @param {T.Star|T.BinaryStar} star - The host stellar system gravitational center.
- * 
- * @returns {T.Value} The mutual Hill radius (unit: `Dist`).
- */
-function getMutualHillSphere(planet1, planet2, star) {
-	const sma1Meters = planet1.sma.as(T.units.Dist.m);
-	const sma2Meters = planet2.sma.as(T.units.Dist.m);
-	const mass1Kg = planet1.mass.as(T.units.Mass.kg);
-	const mass2Kg = planet2.mass.as(T.units.Mass.kg);
-	const starMassKg = star.mass.as(T.units.Mass.kg);
-
-	// Mass-weighted average semi-major axis
-	//const weightedAverageSma = (sma1Meters * mass1Kg + sma2Meters * mass2Kg) / (mass1Kg + mass2Kg);
-	const smaAverage = (sma1Meters + sma2Meters) / 2;
-	const hillRadiusMeters = smaAverage * Math.pow((mass1Kg + mass2Kg) / (3 * starMassKg), 1 / 3);
-	
-	return new T.Value(hillRadiusMeters, T.units.Dist.m);
 }
 
 /**

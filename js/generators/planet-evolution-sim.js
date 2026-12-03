@@ -10,6 +10,9 @@ import {
 	HYDROGEN_MASS_FRACTION, HYDROGEN_MOLAR_MASS, WATER_MOLECULE_MASS,
 } from "./terrestrial/water-escape.js";
 
+const SECONDS_PER_YEAR = new T.Value(1, T.units.Time.y).as(T.units.Time.s);
+const SECONDS_PER_GIGAYEAR = new T.Value(1, T.units.Time.Gy).as(T.units.Time.s);
+
 export class PlanetEvolution {
 	/**
 	 * An integrator object that partially models evolution of the planet. Modeled properties:
@@ -88,7 +91,7 @@ class RotationManager {
 	 * @param {number} t - Planet's age in years.
 	 */
 	setRotationTime(t) {
-		const age_s = new T.Value(t, T.units.Time.y).as(T.units.Time.s);
+		const age_s = t * SECONDS_PER_YEAR;
 		const ageToTLRatio = Math.min(1, age_s / this.tidalLockTime_s);
 		const interpolationFactor = 1 - Math.pow(1 - ageToTLRatio, 2);
 		
@@ -299,19 +302,18 @@ class SolarManager {
 	}
 
 	calculateSolarActivity(t) {
-		const starAge_Gy = new T.Value(t, T.units.Time.y).as(T.units.Time.Gy);
+		const starAge_Gy = t * SECONDS_PER_YEAR / SECONDS_PER_GIGAYEAR;
 
 		this.saturation = starAge_Gy <= this.saturationTime_Gy;
+		const activityDecay = Math.pow(starAge_Gy / this.saturationTime_Gy, -1.1);
 
 		// Star luminosity is stored in solar units; energy-limited escape needs watts.
 		const L_XUV_sun = this.star.luminosity * 1e-3;
-		this.L_XUV = L_XUV_sun * consts.PHY_SUN_LUMINOSITY * (this.saturation === true
-			? 1
-			: Math.pow(starAge_Gy / this.saturationTime_Gy, -1.1));
+		this.L_XUV = L_XUV_sun * consts.PHY_SUN_LUMINOSITY * (this.saturation ? 1 : activityDecay);
 
 		const base_density = 8.4e-21; // Base stellar wind density at 1 AU
 		const v_sw = 400e3; // Stellar wind velocity
-		const solarActivity = Math.min(10000, 1 + Math.pow(starAge_Gy / this.saturationTime_Gy, -1.1));
+		const solarActivity = Math.min(10000, 1 + activityDecay);
 
 		this.rho_sw = (base_density * solarActivity) / (this.distance_AU**2); // Stellar wind density
 
@@ -407,7 +409,7 @@ class MagnetManager {
 	}
 	
 	calculatePlanetMagneticField(t) {
-		const planetAge_Gy = new T.Value(t, T.units.Time.y).as(T.units.Time.Gy);
+		const planetAge_Gy = t * SECONDS_PER_YEAR / SECONDS_PER_GIGAYEAR;
 
 		let q_total = 0; // Total thermal output of the planet
 		if (this.mass_MEarth < 15) {
@@ -552,7 +554,9 @@ class DissipationManager {
 		let state;
 		if (final || !previous || Math.abs(waterMass - previous.waterMass) > 0.02 * previous.waterMass ||
 			dryChange > 0.02 * previous.atmosphereMass) {
-			state = calculateSurfaceClimate(this.planet, this.atmosphere, this.surfaceWaterMass, previous?.temperature);
+			state = calculateSurfaceClimate(
+				this.planet, this.atmosphere, this.surfaceWaterMass, previous?.temperature, this.pressurePerMass
+			);
 			this.climate = {
 				waterMass,
 				atmosphereMass: state.atmosphere.mass.as(T.units.Mass.kg),
@@ -566,7 +570,7 @@ class DissipationManager {
 				this.planet.temperature_eq = state.temperature_eq;
 			}
 		} else {
-			const partition = createWaterPartition(this.planet, this.atmosphere, this.surfaceWaterMass);
+			const partition = createWaterPartition(this.planet, this.atmosphere, this.surfaceWaterMass, this.pressurePerMass);
 			state = partition(previous.temperature);
 		}
 		this.atmosphere = state.gasMasses;
