@@ -56,11 +56,24 @@ export default function drawOrbit() {
 	}
 
 	if (!b3d.orbitLine) {
-		const positions = new Float32Array(ORBIT_SEGMENTS * 3);
+		// Duplicate the vertex at the body so each end of the gradient has its own alpha.
+		const vertexCount = ORBIT_SEGMENTS + 1;
+		const positions = new Float32Array(vertexCount * 3);
 		const geo = new THREE.BufferGeometry();
 		const posAttr = new THREE.BufferAttribute(positions, 3);
 		posAttr.setUsage(THREE.DynamicDrawUsage);
 		geo.setAttribute('position', posAttr);
+
+		const colors = new THREE.BufferAttribute(new Float32Array(vertexCount * 4), 4);
+		const reversed = this.orbit.n < 0;
+		const orbitFading = 0.67;
+		for (let i = 0; i < ORBIT_SEGMENTS; i++) {
+			const fraction = ORBIT_DELTA_TABLE.dE[i] / (2 * Math.PI);
+			const progress = fraction < 0 ? 1 + fraction : fraction;
+			colors.setXYZW(i, 1, 1, 1, reversed ? 1 - progress * orbitFading : (1 - orbitFading) + progress * orbitFading);
+		}
+		colors.setXYZW(ORBIT_SEGMENTS, 1, 1, 1, reversed ? 0 : 1);
+		geo.setAttribute('color', colors);
 
 		const color = utils.parseColor(this.color);
 		for (const c in color) {
@@ -69,12 +82,13 @@ export default function drawOrbit() {
 
 		const mat = new THREE.LineBasicMaterial({
 			color: new THREE.Color(color.r / 255, color.g / 255, color.b / 255),
+			vertexColors: true,
 			transparent: true,
-			opacity: 0.33,
+			opacity: 0.5,
 			depthWrite: false
 		});
 
-		const line = new THREE.LineLoop(geo, mat);
+		const line = new THREE.Line(geo, mat);
 		line.frustumCulled = false;
 		b3d.orbitLine = line;
 		b3d.orbitPositions = positions;
@@ -159,11 +173,7 @@ function updateOrbitPositions(positions, basis, E0) {
 	const { halfDE, sinHalfDE } = ORBIT_DELTA_TABLE;
 	const { Ax, Ay, Az, Bx, By, Bz } = basis;
 
-	// Vertex 0 is exactly at the body's center
-	positions[0] = 0;
-	positions[1] = 0;
-	positions[2] = 0;
-
+	// The first and last vertices stay at the body's center (0, 0, 0).
 	for (let i = 1; i < ORBIT_SEGMENTS; i++) {
 		const midE = E0 + halfDE[i];
 		const twoSinHalf = 2 * sinHalfDE[i];
