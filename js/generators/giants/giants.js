@@ -217,6 +217,45 @@ export function setDummyAtmosphere(planet) {
 	}
 }
 
+// Sudarsky classes I–V, including the intermediate salt-cloud regime.
+const gasGiantPalette = [
+	{ color: '#D2B48C' },
+	{ threshold: 150, halfWidth: 20, color: '#CFECEC' },
+	{ threshold: 250, halfWidth: 25, color: '#4682B4' },
+	{ threshold: 350, halfWidth: 30, color: '#258285' },
+	{ threshold: 900, halfWidth: 75, color: '#1A1A1A' },
+	{ threshold: 1200, halfWidth: 75, color: '#ae9191' },
+];
+
+const iceGiantPalette = [
+	{ color: '#6ebad5' },
+	{ threshold: 100, halfWidth: 20, color: '#3b73a0' },
+	{ threshold: 300, halfWidth: 40, color: '#7ab0b2' },
+	{ threshold: 900, halfWidth: 75, color: '#4A0000' },
+	{ threshold: 1300, halfWidth: 75, color: '#ae9191' },
+];
+
+function getPaletteColor(temp, palette) {
+	let previousColor = palette[0].color;
+	for (const { threshold, halfWidth, color } of palette.slice(1)) {
+		const start = threshold - halfWidth;
+		if (temp <= start) return previousColor;
+		if (temp < threshold + halfWidth) {
+			const t = (temp - start) / (2 * halfWidth);
+			const blend = t * t * (3 - 2 * t);
+			const from = utils.parseColor(previousColor);
+			const to = utils.parseColor(color);
+			const channels = ['r', 'g', 'b'].map(channel => {
+				const value = from[channel] + (to[channel] - from[channel]) * blend;
+				return Math.round(value).toString(16).padStart(2, '0');
+			});
+			return `#${channels.join('')}`;
+		}
+		previousColor = color;
+	}
+	return previousColor;
+}
+
 /**
  * Gets base color for a giant planet and sets properties for its faux-atmosphere.
  * @param {T.Planet} planet 
@@ -288,49 +327,12 @@ export function getColor(planet) {
 		}
 
 		case T.planetTypes.GasGiant:
-		case T.planetTypes.GasDwarf: {
-			// Sudarsky's classification based on temperature
-			if (temp < 150) {
-				return "#D2B48C"; // Type I: Ammonia clouds (high albedo, like Jupiter's)
-			}
-			if (temp >= 150 && temp < 250) {
-				return "#CFECEC"; // Type II: Water clounds (very bright)
-			}
-			if (temp >= 250 && temp < 350) {
-				return "#4682B4"; // Type III: No clouds (pure hydrogen absorbs light, Rayleigh scattering is on)
-			}
-			if (temp >= 350 && temp < 900) {
-				return "#258285"; // Intermediate zone (semi-transparent atmosphere, salts clouds)
-			}
-			if (temp >= 900 && temp < 1200) {
-				return "#1A1A1A"; // Type IV: Hot Jupiters (alkali metals absorb light; the planet is blacker than coal)
-			}
-			if (temp >= 1200 && temp < 1300) {
-				return "#ae9191"; // // Type V: Super-hot (clouds of liquid iron and silicates are deflecting light)
-			}
-			// temp >= 1300
-			return "#ae9191"; // Type V: Super-hot (clouds of liquid iron and silicates are deflecting light)
-		}
+		case T.planetTypes.GasDwarf:
+			return getPaletteColor(temp, gasGiantPalette);
 
 		case T.planetTypes.IceGiant:
-		case T.planetTypes.MiniNeptune: {
-			if (temp < 100) {
-				return "#6ebad5"; // Far and cold (like Uranus and Neptune)
-			}
-			if (temp >= 100 && temp < 300) {
-				return "#3b73a0"; // Temperate ice giants (methane evaporates, atmosphere darkens)
-			}
-
-			// If an ice giant got too close to its star, it turns into a "hot Neptune", similar to Sudarsky's type III/IV gas giant
-			if (temp >= 300 && temp < 900) {
-				return "#7ab0b2";
-			}
-			if (temp >= 900 && temp < 1300) {
-				return "#4A0000";
-			}
-			// temp >= 1300
-			return "#ae9191";
-		}
+		case T.planetTypes.MiniNeptune:
+			return getPaletteColor(temp, iceGiantPalette);
 	}
 }
 
