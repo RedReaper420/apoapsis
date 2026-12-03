@@ -76,7 +76,7 @@ export default function drawTrail() {
 	const geometry = b3d.trailLine.geometry;
 	geometry.getAttribute('position').needsUpdate = true;
 
-	const trailOpacity = 0.55;
+	const trailOpacity = 0.5;
 
 	if (geometry.drawRange.count !== trailLen) {
 		const colors = geometry.getAttribute('color');
