@@ -5,6 +5,9 @@ import * as T from "../../data/types.js";
 import * as terrestrial from "./terrestrial.js";
 import * as atmosphere from "./atmosphere.js";
 
+const WATER_FREEZING_TEMPERATURE = 273.15; // K
+const ICE_THERMAL_CONDUCTIVITY = 3; // W/(m K)
+
 /**
  * Calculates life presense on a planet.
  * 
@@ -33,8 +36,25 @@ export function calculateLife(planet, lifeChance) {
 	if (planet.oceanCover < 0.2)
 		return lifeLevel;
 
-	const depthRatio = (planet.oceanDepth.as(T.units.Dist.m) / (1 + planet.ocean.includes('frozen'))) / planet.radius.as(T.units.Dist.m);
-	if (depthRatio < 1e-4)
+	const isFrozen = planet.ocean.includes('frozen');
+	let liquidDepth = planet.oceanDepth.as(T.units.Dist.m);
+	if (planet.ocean === 'Water (frozen)') {
+		const tidalFlux = planet.F_tidal?.total ?? 0;
+		if (!Number.isFinite(tidalFlux) || tidalFlux <= 0)
+			return lifeLevel;
+
+		// Estimate the thickness of an ice shell conducting the tidal heat flux.
+		const surfaceTemperature = planet.temperature.as(T.units.Temp.K);
+		const temperatureDifference = Math.max(0, WATER_FREEZING_TEMPERATURE - surfaceTemperature);
+		const iceThickness = ICE_THERMAL_CONDUCTIVITY * temperatureDifference / tidalFlux;
+		liquidDepth -= iceThickness;
+	}
+	else if (isFrozen) {
+		liquidDepth /= 2;
+	}
+
+	const depthRatio = liquidDepth / planet.radius.as(T.units.Dist.m);
+	if (!(depthRatio >= 1e-4))
 		return lifeLevel;
 
 	const planetAge = planet.age.as(T.units.Time.My);
@@ -49,7 +69,7 @@ export function calculateLife(planet, lifeChance) {
 
 	let expTime = 100; // Approximate time for the Earth-like abiogenesis emergence (in water)
 
-	if (planet.ocean.includes('frozen')) expTime *= 5; // Isolation under the ice crust complicates life emergence
+	if (isFrozen) expTime *= 5; // Isolation under the ice crust complicates life emergence
 	if (planet.ocean.includes('Ammonia')) expTime *= 10; // Low temperatures, lower dielectric permeability
 	if (planet.ocean.includes('Methane')) expTime *= 50; // Extremely low temperatures, even lower dielectric permeability
 	
@@ -81,7 +101,7 @@ export function calculateLife(planet, lifeChance) {
 		return lifeLevel;
 
 	// Assumed that subglacial life will not develop photosynthesis, thus, no complicated life forms
-	if (planet.ocean.includes('frozen'))
+	if (isFrozen)
 		return lifeLevel;
 
 	expTime *= 9; // Multicellular life emergence time is 1800 Myr
