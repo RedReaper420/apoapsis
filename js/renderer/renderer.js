@@ -10,7 +10,8 @@ import consts from "../data/consts.js";
 import { getKeplerianPosition } from "./kepler.js";
 import { setDrawFunctions } from "./body-drawers.js";
 import * as inspector from "../ui/inspector.js";
-import { generateSphericalPlanetMap, generateGiantBandMap } from "./islands-gen.js";
+import { generateSphericalPlanetMap } from "./islands-gen.js";
+import { generateGiantCloudMap } from "./giant-clouds.js";
 import { getEyeballOcean } from "../generators/terrestrial/ocean.js";
 import { getVegetationColor } from "../generators/terrestrial/terrestrial.js";
 import CameraController from "./camera-controller.js";
@@ -323,7 +324,7 @@ class Renderer {
 						eyeballOcean?.waterIceCover,
 						volcanicActivity > 0 || Boolean(eyeballOcean?.lavaClimate)
 					)
-					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
+					: generateGiantCloudMap(body, system.settings?.seed);
 			}
 
 			Object.defineProperty(body, 'sim', {

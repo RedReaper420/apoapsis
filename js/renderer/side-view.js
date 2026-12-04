@@ -1,7 +1,7 @@
 import * as T from "../data/types.js";
 import * as utils from "../utils/utils.js";
 import { WATER_ICE_COLOR } from "../generators/terrestrial/ocean.js";
-import { getAtmosphereTint, MIN_VISIBLE_ATMOSPHERE_PRESSURE } from "./body-drawers/atmosphere.js";
+import { getBodyAtmosphereTint, MIN_VISIBLE_ATMOSPHERE_PRESSURE } from "./body-drawers/atmosphere.js";
 import { getMergedRingVisual } from "./body-drawers/rings.js";
 
 function createElement(tag, className, text) {
@@ -126,6 +126,7 @@ function drawSurface(disc, body) {
 	const source = map.getContext('2d').getImageData(0, 0, map.width, map.height).data;
 	const ctx = canvas.getContext('2d');
 	const image = ctx.createImageData(size, size);
+	const centerU = map.previewCenterU ?? 0.5;
 
 	for (let row = 0; row < size; row++) {
 		const y = (row + 0.5) * 2 / size - 1;
@@ -135,7 +136,8 @@ function drawSurface(disc, body) {
 			const zSquared = 1 - x * x - y * y;
 			if (zSquared < 0) continue;
 			const z = Math.sqrt(zSquared);
-			const u = Math.floor((0.5 + Math.atan2(x, z) / (2 * Math.PI)) * map.width);
+			const longitude = centerU + Math.atan2(x, z) / (2 * Math.PI);
+			const u = Math.floor((longitude - Math.floor(longitude)) * map.width);
 			const from = (v * map.width + u) * 4;
 			const to = (row * size + col) * 4;
 			image.data[to] = source[from];
@@ -153,7 +155,7 @@ function drawSurface(disc, body) {
 function addAtmosphere(icon, body, diameter, compact) {
 	const pressure = body.atmosphere?.pressure?.as(T.units.Press.atm) ?? 0;
 	if (pressure < MIN_VISIBLE_ATMOSPHERE_PRESSURE) return 0;
-	const { r, g, b, opacity } = getAtmosphereTint(body.atmosphere.composition, pressure);
+	const { r, g, b, opacity } = getBodyAtmosphereTint(body, pressure);
 	const relativeHeight = body.sim.radius_atm / body.sim.radius - 1;
 	const width = diameter + utils.clamp(diameter * relativeHeight, compact ? 3 : 5, diameter * 0.4 + 4);
 	const atmosphere = createElement('span', 'schematic-atmosphere');

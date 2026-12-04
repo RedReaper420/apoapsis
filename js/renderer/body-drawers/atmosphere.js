@@ -45,6 +45,10 @@ export function getAtmosphereTint(composition, pressure) {
 	return { r, g, b, opacity: Math.min(0.99, 1 - Math.exp(-0.5 * pressure * a)) };
 }
 
+export function getBodyAtmosphereTint(body, pressure) {
+	return body.sim?.islandMap?.giantHaze ?? getAtmosphereTint(body.atmosphere.composition, pressure);
+}
+
 let sharedAtmGeo = null;
 function getAtmGeometry() {
 	if (!sharedAtmGeo) {
@@ -82,6 +86,7 @@ const ATM_FRAGMENT_SHADER = `
 	uniform float uAlpha;
 	uniform float uInnerRatio;
 	uniform float uSeed;
+	uniform bool uGiantHaze;
 	uniform bool uEnableLighting;
 	uniform int uStarCount;
 	uniform vec3 uStarDirs[4];
@@ -142,17 +147,7 @@ const ATM_FRAGMENT_SHADER = `
 		return val;
 	}
 
-	void main() {
-		#include <logdepthbuf_fragment>
-		vec3 normal = normalize(vWorldNormal);
-		vec3 viewDir = normalize(vViewDir);
-		vec3 lp = normalize(vLocalPos);
-
-		// cosTheta = 1 at center of sphere, 0 at outer edge of atmosphere shell
-		float cosTheta = clamp(dot(normal, viewDir), 0.0, 1.0);
-		// Impact parameter rNorm in [0, 1] across the outer atmosphere radius
-		float rNorm = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
-
+	void sampleClouds(vec3 lp, vec3 normal, float rNorm, out float radialAlpha, out vec3 finalBaseColor, out vec3 cloudNormal) {
 		// Procedural 3D spherical cloud field with zonal flow and vortex warping
 		vec3 seedOffset = vec3(uSeed * 17.13, uSeed * 31.71, uSeed * 11.47);
 		float zonalShear = sin(lp.z * 7.5 + uSeed * 6.2831) * 0.35;
@@ -182,10 +177,8 @@ const ATM_FRAGMENT_SHADER = `
 		float cloudPattern = smoothstep(covLow, covHigh, cloudSignal);
 		float cloudRelief = smoothstep(0.28, 0.85, cloudSignal);
 
-		float radialAlpha = 0.0;
-		float limb = 1.0;
 		if (rNorm < uInnerRatio) {
-			limb = smoothstep(0.0, uInnerRatio, rNorm);
+			float limb = smoothstep(0.0, uInnerRatio, rNorm);
 			// Base gas haze + cloud deck opacity over planet disk
 			float baseHaze = mix(0.55, 0.96, uAlpha);
 			float diskCoverage = mix(baseHaze, 1.0, cloudPattern * mix(0.45, 0.92, uAlpha));
@@ -203,11 +196,33 @@ const ATM_FRAGMENT_SHADER = `
 		vec3 cloudDeep = uColor * 0.72;
 		vec3 bandColor = mix(cloudDeep, cloudHighlight, cloudRelief);
 		float structureStrength = mix(0.35, 0.75, uAlpha) * diskMask;
-		vec3 finalBaseColor = mix(uColor, bandColor, structureStrength * (0.35 + 0.65 * cloudPattern));
+		finalBaseColor = mix(uColor, bandColor, structureStrength * (0.35 + 0.65 * cloudPattern));
 
 		// Subtle normal perturbation from cloud relief for 3D cloud volume near terminator
 		vec3 dPos = normalize(cross(normal, vec3(0.2, 0.3, 0.9)));
-		vec3 cloudNormal = normalize(normal + dPos * ((cloudRelief - 0.5) * 0.18 * diskMask));
+		cloudNormal = normalize(normal + dPos * ((cloudRelief - 0.5) * 0.18 * diskMask));
+	}
+
+	void main() {
+		#include <logdepthbuf_fragment>
+		vec3 normal = normalize(vWorldNormal);
+		vec3 viewDir = normalize(vViewDir);
+		float cosTheta = clamp(dot(normal, viewDir), 0.0, 1.0);
+		float rNorm = sqrt(max(0.0, 1.0 - cosTheta * cosTheta));
+
+		float radialAlpha;
+		vec3 finalBaseColor;
+		vec3 cloudNormal;
+		if (uGiantHaze) {
+			// The disk texture already carries clouds. Haze is most visible at the limb.
+			float limb = smoothstep(0.35 * uInnerRatio, uInnerRatio, rNorm);
+			float falloff = clamp((1.0 - rNorm) / (1.0 - uInnerRatio), 0.0, 1.0);
+			radialAlpha = uAlpha * (0.012 + 0.62 * pow(limb, 2.4)) * pow(falloff, 2.1);
+			finalBaseColor = uColor;
+			cloudNormal = normal;
+		} else {
+			sampleClouds(normalize(vLocalPos), normal, rNorm, radialAlpha, finalBaseColor, cloudNormal);
+		}
 
 		float lightFactor = 1.0;
 		if (uEnableLighting) {
@@ -235,6 +250,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 
 	const rend = this.renderer;
 	const b3d = rend.getBody3D(this);
+	const hasGiantHaze = Boolean(this.sim.islandMap?.giantHaze);
 
 	const P = this.atmosphere.pressure.as(T.units.Press.atm);
 	const visible = rend.setting_showAtmospheres && (this.sim.radius_vis >= 0.1) && (P >= MIN_VISIBLE_ATMOSPHERE_PRESSURE);
@@ -245,7 +261,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 	}
 
 	if (!b3d.atmMesh) {
-		const { r, g, b, opacity } = getAtmosphereTint(this.atmosphere.composition, P);
+		const { r, g, b, opacity } = getBodyAtmosphereTint(this, P);
 
 		const rawSeed = (this.radius?.value || 1) * 13.37 + (this.mass?.value || 1) * 7.91 + (this.temperature?.value || 300) * 0.53;
 		const seed = Math.abs(Math.sin(rawSeed) * 43758.5453) % 100.0;
@@ -261,6 +277,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 				uAlpha: { value: opacity },
 				uInnerRatio: { value: 0.85 },
 				uSeed: { value: seed },
+				uGiantHaze: { value: hasGiantHaze },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uStarCount: { value: 1 },
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
@@ -278,7 +295,8 @@ export default function drawAtmosphereClouds(simTime = 0) {
 
 	b3d.atmMesh.visible = true;
 	const rPlanet = Math.max(0.05, this.sim.radius_vis, this.sim.radius_vis_scaled);
-	const rAtm = Math.max(rPlanet * 1.03, this.sim.radius_atm_vis);
+	const atmosphereRadius = Math.max(rPlanet * 1.03, this.sim.radius_atm_vis);
+	const rAtm = hasGiantHaze ? Math.min(atmosphereRadius, rPlanet * 1.12) : atmosphereRadius;
 	b3d.atmMesh.scale.setScalar(rAtm);
 
 	let spinAngle = 0;

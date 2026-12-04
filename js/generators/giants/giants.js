@@ -204,6 +204,19 @@ function getPaletteColor(temp, palette) {
 	return previousColor;
 }
 
+export function getGiantBaseColor(type, temperature) {
+	switch (type) {
+		case T.planetTypes.BrownDwarf:
+			return '#43202b';
+		case T.planetTypes.GasGiant:
+		case T.planetTypes.GasDwarf:
+			return getPaletteColor(temperature, gasGiantPalette);
+		case T.planetTypes.IceGiant:
+		case T.planetTypes.MiniNeptune:
+			return getPaletteColor(temperature, iceGiantPalette);
+	}
+}
+
 /**
  * Gets base color for a giant planet and sets properties for its faux-atmosphere.
  * @param {T.Planet} planet 
@@ -269,17 +282,5 @@ export function getColor(planet) {
 		}
 	}
 	
-	switch (planet.type) {
-		case T.planetTypes.BrownDwarf: {
-			return "#43202b";
-		}
-
-		case T.planetTypes.GasGiant:
-		case T.planetTypes.GasDwarf:
-			return getPaletteColor(temp, gasGiantPalette);
-
-		case T.planetTypes.IceGiant:
-		case T.planetTypes.MiniNeptune:
-			return getPaletteColor(temp, iceGiantPalette);
-	}
+	return getGiantBaseColor(planet.type, temp);
 }

@@ -131,6 +131,7 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform float uBumpStrength;
 	uniform float uAtmFactor;
 	uniform float uGasBandContrast;
+	uniform vec3 uGasHazeColor;
 	uniform int uStarCount;
 	uniform vec3 uStarDirs[4];
 	uniform vec3 uStarColors[4];
@@ -333,9 +334,11 @@ const PLANET_FRAGMENT_SHADER = `
 		vec3 bitangent,
 		float ndotv,
 		vec2 grad,
-		float cloudDeck
+		float cloudDeck,
+		float storm
 	) {
-		vec3 cloudNormal = normalize(geomNormal - (tangent * grad.x + bitangent * grad.y) * (0.16 * uGasBandContrast));
+		float relief = (0.16 + 0.10 * storm) * uGasBandContrast;
+		vec3 cloudNormal = normalize(geomNormal - (tangent * grad.x + bitangent * grad.y) * relief);
 		float limbFactor = pow(ndotv, 0.28);
 		float limbHaze = pow(1.0 - ndotv, 2.6);
 
@@ -368,7 +371,7 @@ const PLANET_FRAGMENT_SHADER = `
 
 		vec3 finalGasLight = min(vec3(1.35), gasLightAccum);
 		vec3 limbAdjustedColor = surfaceColor * (0.76 + 0.28 * limbFactor);
-		vec3 gasHazeColor = mix(surfaceColor, vec3(0.88, 0.94, 1.0), 0.30);
+		vec3 gasHazeColor = mix(surfaceColor, uGasHazeColor, 0.30);
 		return limbAdjustedColor * finalGasLight + gasHazeColor * rimScatterAccum;
 	}
 
@@ -405,7 +408,7 @@ const PLANET_FRAGMENT_SHADER = `
 
 		vec3 shaded = (uSurfaceMode == 0)
 			? shadeTerrestrial(surfaceColor, geomNormal, tangent, bitangent, viewDir, ndotv, grad, featureVal, oceanMask, lavaEmissionMask)
-			: shadeGasPlanet(surfaceColor, geomNormal, tangent, bitangent, ndotv, grad, featureVal);
+			: shadeGasPlanet(surfaceColor, geomNormal, tangent, bitangent, ndotv, grad, featureVal, matSample.a);
 
 		// Thermal glow for super-hot (>700K) planets and Brown Dwarfs
 		if (!localLava && uGlowColor.a > 0.001) {
@@ -539,6 +542,10 @@ export default function drawPlanet(simTime = 0) {
 		}
 
 		const matParams = getPlanetMaterialParams(this);
+		const giantHaze = this.sim.islandMap?.giantHaze;
+		const gasHazeColor = giantHaze
+			? new THREE.Vector3(giantHaze.r / 255, giantHaze.g / 255, giantHaze.b / 255)
+			: new THREE.Vector3(0.88, 0.94, 1.0);
 
 		const mat = new THREE.ShaderMaterial({
 			vertexShader: PLANET_VERTEX_SHADER,
@@ -571,6 +578,7 @@ export default function drawPlanet(simTime = 0) {
 				uBumpStrength: { value: matParams.bumpStrength },
 				uAtmFactor: { value: matParams.atmFactor },
 				uGasBandContrast: { value: matParams.gasBandContrast },
+				uGasHazeColor: { value: gasHazeColor },
 				uStarCount: { value: 1 },
 				uStarDirs: { value: [new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0), new THREE.Vector3(1, 0, 0)] },
 				uStarColors: { value: [new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1), new THREE.Vector3(1, 1, 1)] },
