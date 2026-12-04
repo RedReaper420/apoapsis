@@ -32,6 +32,7 @@
 					name="systemLoader"
 					accept="application/json"
 				/>
+				<button type="button" class="toggle" name="sideView" aria-pressed="false" aria-controls="schematic-view">Side view</button>
 			</div>
 		</div>
 		<div class="ui bar top right small">
@@ -242,6 +243,12 @@
 	
 	<canvas id="simCanvas"></canvas>
 	<canvas id="hudCanvas"></canvas>
+	<section id="schematic-view" aria-label="System side view" hidden>
+		<p class="schematic-scale">Sizes and distances are schematic</p>
+		<div class="schematic-scroll" tabindex="0" role="region" aria-label="System layout">
+			<div class="schematic-chart"></div>
+		</div>
+	</section>
 
 	<!-- Inspector templates -->
 

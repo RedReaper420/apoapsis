@@ -9,6 +9,8 @@ const _zAxis = new THREE.Vector3(0, 0, 1);
 const _qTilt = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
 
+export const MIN_VISIBLE_ATMOSPHERE_PRESSURE = 0.001;
+
 const GAS_COLORS = Object.freeze({
 	H2:   Object.freeze({ r: 200, g: 210, b: 230, a: 0.15 }),
 	He:   Object.freeze({ r: 220, g: 210, b: 230, a: 0.10 }),
@@ -29,6 +31,19 @@ const GAS_COLORS = Object.freeze({
 	SiO2: Object.freeze({ r: 200, g: 100, b: 50,  a: 0.85 }),
 	NaK:  Object.freeze({ r: 180, g: 80,  b: 200, a: 0.90 }),
 });
+
+export function getAtmosphereTint(composition, pressure) {
+	let r = 0, g = 0, b = 0, a = 0;
+	for (const [gas, fraction] of Object.entries(composition)) {
+		const color = GAS_COLORS[gas];
+		if (!color) continue;
+		r += color.r * fraction;
+		g += color.g * fraction;
+		b += color.b * fraction;
+		a += color.a * fraction;
+	}
+	return { r, g, b, opacity: Math.min(0.99, 1 - Math.exp(-0.5 * pressure * a)) };
+}
 
 let sharedAtmGeo = null;
 function getAtmGeometry() {
@@ -222,7 +237,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 	const b3d = rend.getBody3D(this);
 
 	const P = this.atmosphere.pressure.as(T.units.Press.atm);
-	const visible = rend.setting_showAtmospheres && (this.sim.radius_vis >= 0.1) && (P >= 0.001);
+	const visible = rend.setting_showAtmospheres && (this.sim.radius_vis >= 0.1) && (P >= MIN_VISIBLE_ATMOSPHERE_PRESSURE);
 
 	if (!visible) {
 		if (b3d.atmMesh) b3d.atmMesh.visible = false;
@@ -230,16 +245,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 	}
 
 	if (!b3d.atmMesh) {
-		let r = 0, g = 0, b = 0, a = 0;
-		for (const [gas, fraction] of Object.entries(this.atmosphere.composition)) {
-			if (GAS_COLORS[gas]) {
-				r += GAS_COLORS[gas].r * fraction;
-				g += GAS_COLORS[gas].g * fraction;
-				b += GAS_COLORS[gas].b * fraction;
-				a += GAS_COLORS[gas].a * fraction;
-			}
-		}
-		a = Math.min(0.99, 1 - Math.exp(-0.5 * P * a));
+		const { r, g, b, opacity } = getAtmosphereTint(this.atmosphere.composition, P);
 
 		const rawSeed = (this.radius?.value || 1) * 13.37 + (this.mass?.value || 1) * 7.91 + (this.temperature?.value || 300) * 0.53;
 		const seed = Math.abs(Math.sin(rawSeed) * 43758.5453) % 100.0;
@@ -252,7 +258,7 @@ export default function drawAtmosphereClouds(simTime = 0) {
 			blending: THREE.NormalBlending,
 			uniforms: {
 				uColor: { value: new THREE.Vector3(r / 255, g / 255, b / 255) },
-				uAlpha: { value: a },
+				uAlpha: { value: opacity },
 				uInnerRatio: { value: 0.85 },
 				uSeed: { value: seed },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },

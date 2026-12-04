@@ -16,6 +16,7 @@ import { getVegetationColor } from "../generators/terrestrial/terrestrial.js";
 import CameraController from "./camera-controller.js";
 import BloomPipeline from "./bloom.js";
 import Skybox from "./skybox.js";
+import SideView from "./side-view.js";
 
 const VOLCANISM_START_TEMPERATURE = 850;
 const VOLCANISM_FULL_TEMPERATURE = 1600;
@@ -85,6 +86,8 @@ class Renderer {
 
 		this.trackedBody = null;
 		this.hoverThreshold = 30;
+		this.inspectorElement = document.getElementById('inspector');
+		this.sideView = new SideView(document.getElementById('schematic-view'), (body) => this.focusOnBody(body));
 
 		this.uiElements = Array.from(document.getElementsByClassName('ui'));
 		this.idle = 0;
@@ -135,6 +138,7 @@ class Renderer {
 			this[cb.setting] = cb.value;
 		});
 		eventBus.on(events.UI.SettingsOverlayToggle, (cb) => { this.settingsOpen = cb.value; });
+		eventBus.on(events.UI.SideViewToggle, (cb) => { this.setSideView(cb.value); });
 
 		this.bodyListElement = document.getElementById('bodyList');
 		this.bodyListElement.addEventListener('click', (e) => {
@@ -144,10 +148,8 @@ class Renderer {
 			const bodyId = Number(target.dataset.id);
 			const body = this.bodyList[bodyId];
 
-			this.cameraPositionTransition = 0;
 			this.focusOnBody(body, true);
 		});
-		this.trackedBodyElement = null;
 
 		this.warpSlider = document.getElementById('warpSlider');
 		this.warpSlider.min = consts.UI_SIM_TIME_WARP_LIM_MIN;
@@ -235,14 +237,9 @@ class Renderer {
 		this.simTimeSeconds = 0;
 		this.currentSystem = system;
 		this.bodyList.length = 0;
-		this.trackedBody = null;
-		this.trackedBodyElement = null;
+		this.selectBody(null);
 		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		window.apoapsis_system = this.currentSystem;
-
-		// Inspector flush
-		const inspectorEl = document.getElementById('inspector');
-		inspectorEl.innerHTML = '';
 
 		// Recursive function that calculates the system's radius
 		const scan = (body) => {
@@ -420,6 +417,7 @@ class Renderer {
 		);
 		document.getElementById('systemAgeValue').innerText = systemAgeFit.value.toFixed(2);
 		document.getElementById('systemAgeUnit').innerText = systemAgeFit.unit;
+		this.sideView.setSystem(system);
 	}
 
 	resizeCanvas(e) {
@@ -511,18 +509,12 @@ class Renderer {
 
 	enterStrategicMode() {
 		this.cameraPositionTransition = 0;
-		if (this.trackedBody !== null)
-			this.trackedBody.sim.navMark.classList.remove('active');
-		this.trackedBodyElement = null;
-		this.trackedBody = null;
+		this.selectBody(null);
 		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 
 		this.setting_camera3D = false;
 		this.cameraController.set3DMode(false);
 		this.targetMetersPerPixel = this.systemBroadViewScale;
-
-		const inspectorEl = document.getElementById('inspector');
-		inspectorEl.innerHTML = '';
 	}
 
 	handleClick(e) {
@@ -534,7 +526,6 @@ class Renderer {
 		const clickedBody = this.findBodyAtScreen(e.clientX, e.clientY);
 
 		if (clickedBody) {
-			this.cameraPositionTransition = 0;
 			this.focusOnBody(clickedBody, false);
 		}
 		else if (this.lastPointerWasTouch) {
@@ -553,15 +544,44 @@ class Renderer {
 		}
 	}
 
+	setSideView(active) {
+		if (this.sideView.active === active) return;
+
+		this.isDragging = false;
+		this.pointerDragDistance = 0;
+		this.lastPointerWasTouch = false;
+		this.touchStartDist = 0;
+		this.cursorX = Infinity;
+		this.cursorY = Infinity;
+		this.idle = 0;
+		this.lastRealTime = 0;
+		this.sideView.setActive(active);
+
+		if (active) {
+			this.uiElements.forEach(el => el.classList.remove('hidden'));
+			this.sideView.setEffects(this.setting_showAtmospheres, this.setting_showStarsCorona);
+			this.sideView.reveal(this.trackedBody);
+		}
+	}
+
+	selectBody(body) {
+		this.trackedBody?.sim.navMark.classList.remove('active');
+		this.trackedBody = body;
+		if (body) {
+			body.sim.navMark.classList.add('active');
+			this.inspectorElement.replaceChildren(body.sim.profile);
+		} else {
+			this.inspectorElement.replaceChildren();
+		}
+		this.sideView.select(body);
+	}
+
 	focusOnBody(body, fromNavTree = false) {
+		if (!body) return;
+		const sideViewActive = this.sideView.active;
 		const isAlreadyFocused = (this.trackedBody === body);
 
-		if (this.trackedBodyElement !== null)
-			this.trackedBodyElement.classList.remove('active');
-
-		this.trackedBodyElement = body.sim.navMark;
-		this.trackedBodyElement.classList.add('active');
-
+		this.cameraPositionTransition = 0;
 		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		this.setting_camera3D = true;
 		this.cameraController.set3DMode(true);
@@ -571,7 +591,7 @@ class Renderer {
 			? body.primary.sma.as(T.units.Dist.m)
 			: body.radius.as(T.units.Dist.m);
 
-		if (isAlreadyFocused || fromNavTree) {
+		if (isAlreadyFocused || fromNavTree || sideViewActive) {
 			// Clicking on the already-focused body zooms in until its diameter (2 * radius)
 			// occupies 1/3 of the smaller screen dimension: (2 * R) / mpp = minScreenDim / 3
 			this.targetMetersPerPixel = (6 * radius) / minScreenDim;
@@ -580,11 +600,11 @@ class Renderer {
 			this.targetMetersPerPixel = Math.max(this.targetMetersPerPixel, (12 * radius) / minScreenDim);
 		}
 
-		this.trackedBody = body;
-
-		const inspectorEl = document.getElementById('inspector');
-		inspectorEl.innerHTML = '';
-		inspectorEl.appendChild(body.sim.profile);
+		this.selectBody(body);
+		if (sideViewActive) {
+			this.updateAbsolutePositions();
+			if (fromNavTree) this.sideView.reveal(body);
+		}
 	}
 
 	/**
@@ -814,10 +834,14 @@ class Renderer {
 		requestAnimationFrame((t) => this.loop(t));
 
 		if (!this.lastRealTime) this.lastRealTime = timestamp;
-		let realDt = (timestamp - this.lastRealTime) / 1000;
+		const realDt = Math.min((timestamp - this.lastRealTime) / 1000, 0.1);
 		this.lastRealTime = timestamp;
 
-		if (realDt > 0.1) realDt = 0.1; 
+		if (this.sideView.active) {
+			if (this.trackedBody) this.updateCamera(realDt);
+			return;
+		}
+
 		const simDt = realDt * this.timeMultiplier;
 		this.simTimeSeconds += simDt * (!this.pause);
 

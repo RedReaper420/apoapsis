@@ -260,6 +260,13 @@ function handleButtonClick(button) {
 			eventBus.emit(events.Generator.Generation.StopFilter);
 			break;
 		}
+
+		case 'sideView': {
+			const active = button.classList.contains('on');
+			button.setAttribute('aria-pressed', String(active));
+			eventBus.emit(events.UI.SideViewToggle, { value: active });
+			break;
+		}
 		
 		case 'settings': {
 			const settings = document.getElementById('generatorSettings');

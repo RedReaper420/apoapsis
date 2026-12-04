@@ -82,6 +82,282 @@ main {
 	z-index: 1;
 }
 
+/*#region System side view */
+
+.side-view-active {
+	display: grid;
+	grid-template:
+		"toolbar toolbar" auto
+		"schematic schematic" minmax(0, 1fr)
+		"navigation inspector" auto
+		/ minmax(0, 1fr) minmax(0, 1fr);
+
+	& > .barWrapper {
+		grid-area: toolbar;
+		align-items: flex-start;
+		justify-content: space-between;
+	}
+
+	& .bar.top {
+		position: relative;
+		max-width: 100%;
+	}
+
+	& > :is(.bar.bottom, #simCanvas, #hudCanvas) {
+		display: none;
+	}
+
+	& > .sidePanel {
+		position: relative;
+		top: auto;
+		min-width: 0;
+		margin: 0 0.35rem 0.35rem;
+		transform: none;
+		border: 1px solid var(--col-main-dim);
+		border-radius: var(--corner-radius);
+		--panel-height: min(26vh, 15rem);
+
+		&.left { grid-area: navigation; }
+		&.right { grid-area: inspector; }
+
+		& .panelContent:not(.closed) { width: 100%; }
+	}
+}
+
+#schematic-view:not([hidden]) {
+	grid-area: schematic;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	margin: 0.35rem;
+	border: 1px solid var(--col-main-dim);
+	border-radius: var(--corner-radius);
+	background: var(--col-background);
+	color: var(--col-main);
+	overflow: hidden;
+}
+
+.schematic-scale {
+	margin: 0;
+	padding: 0.75em 1.25em;
+	font-size: clamp(10.5px, 0.875rem, 14px);
+}
+
+.schematic-scroll {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	container-type: inline-size;
+	font-size: clamp(12px, 1rem, 16px);
+
+	&:focus-visible { outline: 2px solid var(--col-main); outline-offset: -2px; }
+}
+
+.schematic-chart {
+	display: grid;
+	width: max-content;
+	min-width: 100%;
+}
+
+.schematic-empty {
+	margin: 1.25em;
+}
+
+.schematic-row + .schematic-row {
+	border-top: 1px solid var(--col-main-dim);
+}
+
+.schematic-row-title {
+	position: sticky;
+	inset-inline-start: 0;
+	width: fit-content;
+	max-width: 100cqi;
+	margin: 0;
+	padding: 1em 24px 0;
+	font-size: 1em;
+	font-weight: normal;
+}
+
+.schematic-orbits,
+.schematic-children {
+	list-style: none;
+	margin: 0;
+}
+
+.schematic-orbits {
+	display: flex;
+	align-items: flex-start;
+	column-gap: 12px;
+	width: max-content;
+	padding: 64px 24px 18px;
+}
+
+.schematic-children {
+	padding-inline-start: max(0px, calc((var(--orbit-slot, 24px) - 24px) / 2));
+
+	& .schematic-children {
+		margin-inline-start: 12px;
+	}
+}
+
+.schematic-pair {
+	display: grid;
+	grid-template-columns: repeat(2, max-content);
+}
+
+button.schematic-body,
+button.schematic-barycenter {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	padding: 0 4px;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	font-size: 1em;
+	text-align: start;
+	cursor: pointer;
+
+	&:hover, &[aria-pressed="true"] { color: var(--col-alt); }
+	&:focus-visible { outline: 2px solid var(--col-main); outline-offset: 2px; }
+}
+
+button.schematic-body {
+	height: 76px;
+
+	&.compact {
+		min-height: 28px;
+		height: auto;
+		font-size: 0.875em;
+	}
+
+	&:not(.compact) > .schematic-label {
+		transform: rotate(-35deg);
+		transform-origin: left center;
+	}
+
+	&.schematic-star .schematic-label { font-size: 1.125em; }
+	&[aria-pressed="true"] .schematic-disc { outline: 2px solid var(--col-main); }
+}
+
+button.schematic-barycenter {
+	min-height: 28px;
+	font-size: 0.875em;
+}
+
+.schematic-label {
+	max-width: 144px;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.schematic-icon {
+	position: relative;
+	display: grid;
+	place-items: center;
+	width: var(--icon-slot);
+	height: var(--diameter);
+	flex: none;
+
+	&.ringed::before, &.ringed::after {
+		content: '';
+		grid-area: 1 / 1;
+		width: var(--ring-width);
+		height: calc(var(--ring-width) * 0.27);
+		border: 2px solid var(--ring-color);
+		border-radius: 50%;
+		transform: rotate(-11deg);
+		pointer-events: none;
+	}
+
+	&.ringed::before { clip-path: inset(0 0 50%); z-index: 1; }
+	&.ringed::after { clip-path: inset(50% 0 0); z-index: 3; }
+}
+
+.schematic-disc {
+	position: relative;
+	z-index: 2;
+	grid-area: 1 / 1;
+	width: var(--diameter);
+	aspect-ratio: 1;
+	border-radius: 50%;
+	background: var(--body-color);
+	overflow: hidden;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		background: radial-gradient(circle at 33% 28%, #fff4, transparent 45%, #000a 100%);
+	}
+}
+
+.schematic-surface {
+	display: block;
+	width: 100%;
+	height: 100%;
+}
+
+.schematic-star .schematic-disc {
+	background: color-mix(in srgb, var(--body-color) 60%, white);
+
+	&::after { display: none; }
+}
+
+.schematic-atmosphere,
+.schematic-corona {
+	position: absolute;
+	inset: 50% auto auto 50%;
+	transform: translate(-50%, -50%);
+	border-radius: 50%;
+	aspect-ratio: 1;
+	pointer-events: none;
+}
+
+.schematic-atmosphere {
+	width: var(--atmosphere-width);
+	background: radial-gradient(circle closest-side, var(--atmosphere-color) 72%, transparent 100%);
+}
+
+.schematic-corona {
+	--corona-light: color-mix(in srgb, var(--body-color) 85%, white);
+	width: calc(var(--diameter) * 2.1);
+	background: radial-gradient(circle closest-side,
+		var(--corona-light) 45%,
+		color-mix(in srgb, var(--corona-light) 42%, transparent) 58%,
+		color-mix(in srgb, var(--corona-light) 12%, transparent) 73%,
+		transparent 95%);
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+		background: conic-gradient(from 12deg,
+			transparent, var(--corona-light) 15deg, transparent 31deg,
+			var(--corona-light) 53deg, transparent 68deg,
+			var(--corona-light) 79deg, transparent 110deg,
+			var(--corona-light) 142deg, transparent 160deg,
+			var(--corona-light) 190deg, transparent 220deg,
+			var(--corona-light) 251deg, transparent 268deg,
+			var(--corona-light) 289deg, transparent 313deg,
+			var(--corona-light) 327deg, transparent 350deg);
+		mask-image: radial-gradient(circle closest-side, black 42%, #0006 68%, transparent 97%);
+		filter: blur(1.2px);
+	}
+}
+
+.hide-schematic-atmospheres .schematic-atmosphere,
+.hide-schematic-coronas .schematic-corona {
+	display: none;
+}
+
+/*#endregion*/
+
 /* UI class (for fade out) */
 .ui {
 	opacity: 1;

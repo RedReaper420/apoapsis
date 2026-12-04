@@ -69,6 +69,7 @@ npx serve .
 |Generate a new system|Click `♻️ Generate` at the top|
 |Change seed / settings|Click `⚙️` at the top and navigate the opened settings overlay|
 |Inspect a body|Click it in the view or use the navigation panel at the left|
+|Show the system from the side|Click `Side view` for a schematic with planets ordered by orbit and moons grouped beneath their hosts|
 |Toggle renderer settings|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
