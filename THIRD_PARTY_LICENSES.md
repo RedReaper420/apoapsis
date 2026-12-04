@@ -38,3 +38,10 @@ This project incorporates components from the following open-source projects and
   * **Authors:** Ricardo Cabello (mrdoob) and Three.js contributors
   * **License:** MIT License
   * **Source:** https://github.com/mrdoob/three.js
+
+### Data
+
+* **Sonora Bobcat evolutionary tracks** by Mark Marley and collaborators, 2021.
+  * **Source:** [Sonora Bobcat, Zenodo](https://doi.org/10.5281/zenodo.5063476), table `nc+0.0_co1.0_mass`.
+  * **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+  * **Adaptation:** Apoapsis embeds selected temperature samples and interpolates over mass and age.

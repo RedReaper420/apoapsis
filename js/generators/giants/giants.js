@@ -155,58 +155,6 @@ export function makeGasGiant(planet) {
 }
 
 /**
- * Assumes the planet's albedo based on the planet's composition and blackbody temperature.
- * @param {T.Planet} planet 
- * @returns
- */
-export function assumeAlbedo(planet) {
-	const temp = planet.temperature_bb.as(T.units.Temp.K);
-	switch (planet.type) {
-		case T.planetTypes.BrownDwarf: {
-			return 0.4;
-		}
-
-		case T.planetTypes.GasGiant:
-		case T.planetTypes.GasDwarf: {
-			// Sudarsky's classification based on temperature
-			if (temp < 150) {
-				return 0.57; // Type I: Ammonia clouds (high albedo, like Jupiter's)
-			}
-			if (temp >= 150 && temp < 250) {
-				return 0.81; // Type II: Water clounds (very bright)
-			}
-			if (temp >= 250 && temp < 350) {
-				return 0.12; // Type III: No clouds (pure hydrogen absorbs light, Rayleigh scattering is on)
-			}
-			if (temp >= 350 && temp < 900) {
-				return 0.30; // Intermediate zone (semi-transparent atmosphere, salts clouds)
-			}
-			if (temp >= 900 && temp < 1400) {
-				return 0.03; // Type IV: Hot Jupiters (alkali metals absorb light; the planet is blacker than coal)
-			}
-			// temp >= 1400
-			return 0.55; // Type V: Super-hot (clouds of liquid iron and silicates are deflecting light)
-		}
-
-		case T.planetTypes.IceGiant:
-		case T.planetTypes.MiniNeptune: {
-			if (temp < 100) {
-				return 0.40; // Far and cold (like Uranus and Neptune)
-			}
-			if (temp >= 100 && temp < 300) {
-				return 0.30; // Temperate ice giants (methane evaporates, atmosphere darkens)
-			}
-			// If an ice giant got too close to its star, it turns into a "hot Neptune", similar to Sudarsky's type III/IV gas giant
-			return 0.10;
-		}
-
-		default: { 
-			return 0.5;
-		}
-	}
-}
-
-/**
  * @param {T.Planet} planet 
  */
 export function setDummyAtmosphere(planet) {
@@ -334,49 +282,4 @@ export function getColor(planet) {
 		case T.planetTypes.MiniNeptune:
 			return getPaletteColor(temp, iceGiantPalette);
 	}
-}
-
-/**
- * @param {T.Planet} planet 
- */
-export function setSurfaceTemperature(planet) {
-	// temperature_eq already includes the albedo correction (see planet-gen.js).
-	planet.temperature_eq.convertTo(T.units.Temp.K);
-
-	let T_eff_fusion = 0;
-	if (planet.type === T.planetTypes.BrownDwarf) {
-		const m = planet.mass.as(T.units.Mass.M_Jupiter);
-		const age = planet.age.as(T.units.Time.Gy);
-
-		if (age <= 0.1) {
-			T_eff_fusion = 2500 * Math.pow(m / 30, 0.35) * Math.pow(age / 0.01, -0.12);
-		}
-		else {
-			T_eff_fusion = 1800 * Math.pow(m / 30, 0.58) * Math.pow(age / 1.00, -0.36);
-		}
-
-		let spectralClass = '';
-		if (T_eff_fusion >= 2200) {
-			// Class M (M7 - M9)
-			const sub = 7 + (2800 - T_eff_fusion) / 300;
-			spectralClass = `M${Math.min(9, Math.max(7, sub)).toFixed(1)}`;
-		} else if (T_eff_fusion >= 1300) {
-			// Class L (L0 - L9)
-			const sub = (2200 - T_eff_fusion) / 100;
-			spectralClass = `L${Math.min(9, Math.max(0, sub)).toFixed(1)}`;
-		} else if (T_eff_fusion >= 600) {
-			// Class T (T0 - T9)
-			const sub = (1300 - T_eff_fusion) / 70;
-			spectralClass = `T${Math.min(9, Math.max(0, sub)).toFixed(1)}`;
-		} else {
-			// Class Y (Y0 - Y2)
-			const sub = (600 - T_eff_fusion) / 125;
-			spectralClass = `Y${Math.min(2.5, Math.max(0, sub)).toFixed(1)}`;
-		}
-		planet.spectralClass = spectralClass;
-	}
-	
-	const T_eff = Math.pow((planet.temperature_eq.value ** 4) + (T_eff_fusion ** 4), 1/4);
-	planet.temperature_eff = new T.Value(T_eff, T.units.Temp.K);
-	planet.temperature = new T.Value(planet.temperature_eff.value, T.units.Temp.K);
 }

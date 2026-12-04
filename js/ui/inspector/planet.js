@@ -471,22 +471,32 @@ export default function generatePlanetProfile(body) {
 
 		//#region | Albedo
 		const albedo = planet.querySelector('#albedo');
-		albedo.innerText = body.albedo.toPrecision(2);
+		const isGiant = body.type !== T.planetTypes.Terrestrial;
+		const hasHeatBalance = isGiant && Number.isFinite(body.F_intrinsic);
+		albedo.innerText = body.albedo.toPrecision(hasHeatBalance ? 3 : 2);
+		const intrinsicHeatRow = planet.querySelector('#intrinsicHeatRow');
+		if (hasHeatBalance) {
+			intrinsicHeatRow.querySelector('#intrinsicHeat').textContent = `${body.F_intrinsic.toPrecision(3)} W/m²`;
+		} else {
+			intrinsicHeatRow.remove();
+		}
 		//#endregion
 
 		// TEMPERATURE
 		
 		//#region | Surface temperature
 		const tempSurfC = planet.querySelector('#tempSurfC');
-		tempSurfC.innerText = (body.temperature.as(T.units.Temp.C)).toFixed(2) + '°C';
-		const tempSurfK = planet.querySelector('#tempSurfK');
-		tempSurfK.innerText = (body.temperature.as(T.units.Temp.K)).toFixed(2) + 'K';
-		//#endregion
-
-		//#region | Greenhouse effect
 		const greenhouse = planet.querySelector('#greenhouse');
-		const greenhouseTemp = body.temperature.as(T.units.Temp.K) - body.temperature_eff.as(T.units.Temp.K);
-		greenhouse.innerText = `${Math.sign(greenhouseTemp) >= 0 ? '+' : '-'}${greenhouseTemp.toFixed(2)}°C`;
+		if (isGiant) {
+			tempSurfC.closest('tr').remove();
+			greenhouse.closest('tr').remove();
+		} else {
+			tempSurfC.innerText = (body.temperature.as(T.units.Temp.C)).toFixed(2) + '°C';
+			const tempSurfK = planet.querySelector('#tempSurfK');
+			tempSurfK.innerText = (body.temperature.as(T.units.Temp.K)).toFixed(2) + 'K';
+			const greenhouseTemp = body.temperature.as(T.units.Temp.K) - body.temperature_eff.as(T.units.Temp.K);
+			greenhouse.innerText = `${Math.sign(greenhouseTemp) >= 0 ? '+' : '-'}${greenhouseTemp.toFixed(2)}°C`;
+		}
 		//#endregion
 
 		//#region | Effective temperature
@@ -515,6 +525,10 @@ export default function generatePlanetProfile(body) {
 		tempMinC.innerText = (body.temperature_min.as(T.units.Temp.C)).toFixed(3) + '°C';
 		const tempMinK = planet.querySelector('#tempMinK');
 		tempMinK.innerText = (body.temperature_min.as(T.units.Temp.K)).toFixed(3) + 'K';
+		if (hasHeatBalance) {
+			tempMaxC.closest('tr').querySelector('th').textContent = 'Maximum orbital effective temperature';
+			tempMinC.closest('tr').querySelector('th').textContent = 'Minimum orbital effective temperature';
+		}
 		//#endregion
 
 	//#endregion

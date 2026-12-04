@@ -7,6 +7,7 @@ import consts from "../data/consts.js";
 import * as nameGen from "./name-gen.js";
 import * as planetEvolutionSim from "./planet-evolution-sim.js";
 import * as giants from "./giants/giants.js";
+import { getStellarOrbiter, setThermalState } from "./giants/thermal.js";
 import * as terrestrial from "./terrestrial/terrestrial.js";
 import * as atmosphere from "./terrestrial/atmosphere.js";
 import * as life from "./terrestrial/life.js";
@@ -160,9 +161,11 @@ export function planetGeneration_Stage2(planet) {
 		});
 
 		planet.temperature_bb = calculateBlackBodyTemperature(planet);
-		planet.F_tidal = calculateTotalTidalHeating(planet);
-		planet.albedo = assumeAlbedo(planet);
-		planet.temperature_eq = calculateEquilibriumTemperature(planet);
+		if (planet.type === T.planetTypes.Terrestrial) {
+			planet.F_tidal = calculateTotalTidalHeating(planet, planet.bodies[0]);
+			planet.albedo = terrestrial.assumeAlbedo(planet);
+			planet.temperature_eq = calculateEquilibriumTemperature(planet);
+		}
 
 		planet.mountainHeight = terrestrial.calculateMountainHeight(planet);
 	});
@@ -178,10 +181,11 @@ export function planetGeneration_Stage3(settings, planet) {
 	prng.scope([bodySeed, 'stage3'], () => {
 		// Simplified tidal braking caused by the planet's nearest moon.
 		// Moon arrays are not guaranteed to be sorted by semi-major axis.
-		if (planet.bodies.length > 0) {
-			const nearestMoon = planet.bodies.reduce((a, b) =>
-				a.sma.as(T.units.Dist.m) <= b.sma.as(T.units.Dist.m) ? a : b
-			);
+		const nearestMoon = planet.bodies.reduce((nearest, moon) =>
+			!nearest || moon.sma.as(T.units.Dist.m) < nearest.sma.as(T.units.Dist.m) ? moon : nearest,
+			null
+		);
+		if (nearestMoon) {
 			const m_p = planet.mass.as(T.units.Mass.kg);
 			const m_m = nearestMoon.mass.as(T.units.Mass.kg);
 			const massComponent = (m_m / m_p) * Math.min(m_p, m_m);
@@ -202,7 +206,8 @@ export function planetGeneration_Stage3(settings, planet) {
 			planet.temperature_eff = new T.Value(T_eff, T.units.Temp.K);
 		}
 		else {
-			planet.temperature_eff = new T.Value(planet.temperature.value, planet.temperature.unit);
+			planet.F_tidal = calculateTotalTidalHeating(planet, nearestMoon, getStellarOrbiter(planet));
+			setThermalState(planet);
 		}
 
 		prng.scope('atmosphere', () => {
@@ -214,7 +219,7 @@ export function planetGeneration_Stage3(settings, planet) {
 			planet.planetEvolution.doTheEvolution();
 		});
 
-		setSurfaceTemperature(planet);
+		if (planet.type === T.planetTypes.Terrestrial) terrestrial.setSurfaceTemperature(planet);
 
 		setPlanetColor(planet);
 		planet.glowColor = getGlowColor(planet.temperature);
@@ -691,20 +696,26 @@ function correctRotationPeriod(planet, currentRotationPeriod_h) {
 /**
  * Calculates planet's tidal heating caused by its star, host planet, and nearest moon.
  * @param {T.Planet} planet 
+ * @param {T.Planet|T.BinaryPlanet|null|undefined} nearestMoon
+ * @param {T.Planet|T.BinaryPlanet} stellarOrbiter
  * @returns
  */
-function calculateTotalTidalHeating(planet) {
+function calculateTotalTidalHeating(planet, nearestMoon, stellarOrbiter = planet) {
 	const star = planet.genData.parentStar;
-	const sma_star = new T.Value(planet.genData.sma_norm * Math.sqrt(planet.genData.parentStar.luminosity), T.units.Dist.AU);
-	const F_tidal_star = calculateTidalHeating(planet, star, sma_star, planet.eccentricity);
+	const sma_star = stellarOrbiter === planet
+		? new T.Value(planet.genData.sma_norm * Math.sqrt(star.luminosity), T.units.Dist.AU)
+		: stellarOrbiter.sma;
+	const F_tidal_star = calculateTidalHeating(planet, star, sma_star, stellarOrbiter.eccentricity);
 
 	let host = planet.parentBody;
 	if (planet.parentBody instanceof T.BinaryPlanet) {
 		if (planet.companion)
 			host = planet.companion;
 	}
-	const F_tidal_host = host instanceof T.Star ? 0 : calculateTidalHeating(planet, host, planet.sma, planet.eccentricity);
-	const F_tidal_sat = planet.bodies.length > 0 ? calculateTidalHeating(planet, planet.bodies[0], planet.bodies[0].sma, planet.bodies[0].eccentricity) : 0;
+	const hasSeparateTidalHost = !(host instanceof T.Star) &&
+		(!(host instanceof T.BinaryStar) || planet.type === T.planetTypes.Terrestrial);
+	const F_tidal_host = hasSeparateTidalHost ? calculateTidalHeating(planet, host, planet.sma, planet.eccentricity) : 0;
+	const F_tidal_sat = nearestMoon ? calculateTidalHeating(planet, nearestMoon, nearestMoon.sma, nearestMoon.eccentricity) : 0;
 
 	const F_tidal = F_tidal_star + F_tidal_host + F_tidal_sat;
 
@@ -804,23 +815,6 @@ function calculateEquilibriumTemperature(planet) {
 }
 
 /**
- * Assumes the planet's albedo based on the planet's composition and blackbody temperature.
- * 
- * @see {@link terrestrial.assumeAlbedo}
- * @see {@link giants.assumeAlbedo}
- * 
- * @param {T.Planet} planet 
- * 
- * @returns
- */
-function assumeAlbedo(planet) {
-	if (planet.type === T.planetTypes.Terrestrial)
-		return terrestrial.assumeAlbedo(planet);
-	else
-		return giants.assumeAlbedo(planet);
-}
-
-/**
  * Gets base/surface color for a planet.
  * 
  * @see {@link terrestrial.getColor}
@@ -883,16 +877,6 @@ function generateAtmosphere(planet) {
 /**
  * @param {T.Planet} planet 
  */
-function setSurfaceTemperature(planet) {
-	if (planet.type === T.planetTypes.Terrestrial)
-		terrestrial.setSurfaceTemperature(planet);
-	else
-		giants.setSurfaceTemperature(planet);
-}
-
-/**
- * @param {T.Planet} planet 
- */
 export function calculateSynodicDay(planet) {
 	const isNotMoon = (!planet.genData.isMoon) && (planet.companion === undefined);
 
@@ -913,6 +897,9 @@ export function calculateSynodicDay(planet) {
  * @param {T.Planet} planet 
  */
 export function setMinMaxTemperature(planet) {
+	// Giants get orbital effective-temperature limits from their flux balance.
+	if (planet.type !== T.planetTypes.Terrestrial) return;
+
 	const temp = planet.temperature.as(T.units.Temp.K);
 	const t_eq = planet.temperature_eq.as(T.units.Temp.K);
 	const t_eff = planet.temperature_eff.as(T.units.Temp.K);
@@ -921,9 +908,7 @@ export function setMinMaxTemperature(planet) {
 	const e_gh = temp / t_eff; // Greenhouse coefficient
 
 	const p0 = 0.75; // bar
-	const p = planet.type === T.planetTypes.Terrestrial
-		? planet.atmosphere.pressure.as(T.units.Press.bar)
-		: 100000;
+	const p = planet.atmosphere.pressure.as(T.units.Press.bar);
 	const f_atm_trans = 1 - Math.exp(-1 * p / p0); // Atmosphere heat transfer
 
 	// Getting surface properties
@@ -982,11 +967,6 @@ export function setMinMaxTemperature(planet) {
  * @returns {{ tau_surf: number, ocean_trans: number }}
  */
 function getSurfaceThermalProperties(planet) {
-	// For giant planets, their "surface" is their giant atmosphere
-	if (planet.type !== T.planetTypes.Terrestrial) {
-		return { tau_surf: 1000, ocean_trans: 1.0 };
-	}
-
 	const ocean = planet.ocean;
 	if (ocean === 'Dry') {
 		// Basic heat capacity of a dry regolith

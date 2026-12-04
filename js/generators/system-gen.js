@@ -111,6 +111,19 @@ class SystemGenerator {
 
 		const getBodySeed = (body) => body?.genData?.seed || body?.genId || body?.name || 'body';
 
+		// Finalize stellar eccentricities before planets use them for orbital irradiation.
+		for (const star of stars) {
+			const host = star.parentBody;
+			if (host instanceof T.BinaryStar && (star === host.primary || star === host.secondary)) continue;
+			const seed = getBodySeed(star);
+			prng.scope([seed, 'eccentricity'], () => planetGen.setEccentricity(star));
+			if (star instanceof T.BinaryStar) {
+				const eccentricity = prng.scope([seed, 'binary-eccentricity'], () => 0.15 * prng());
+				star.primary.eccentricity = eccentricity;
+				star.secondary.eccentricity = eccentricity;
+			}
+		}
+
 		// Performing stage 3 generation for all planetary bodies
 		const finishGeneration = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
 			// Generation order "Binary components -> Children" is deliberate.
@@ -140,12 +153,6 @@ class SystemGenerator {
 				}
 			}
 
-			if ((body instanceof T.Star) || (body instanceof T.BinaryStar)) {
-				prng.scope([bodySeed, 'eccentricity'], () => {
-					planetGen.setEccentricity(body);
-				});
-			}
-
 			body.orbit.e = body.eccentricity;
 
 			if (body instanceof T.Binary) {
@@ -166,17 +173,6 @@ class SystemGenerator {
 				// Setting the correct orbits for binary components.
 				secondary.orbit.w = (primary.orbit.w + Math.PI) % (2 * Math.PI);
 				secondary.orbit.M0 = primary.orbit.M0;
-
-				// Setting some random eccentricity for binary star components
-				if (body instanceof T.BinaryStar) {
-					const rand_e = prng.scope([bodySeed, 'binary-eccentricity'], () => 0.15 * prng());
-
-					primary.orbit.e = rand_e;
-					primary.eccentricity = rand_e;
-
-					secondary.orbit.e = rand_e;
-					secondary.eccentricity = rand_e;
-				}
 			}
 
 			// ---
