@@ -4,7 +4,7 @@ import events from "../data/events.js";
 
 import Toastify from '../dependencies/toastify-es.js';
 
-import "./settings.js";
+import { loadNumericSettings } from "./settings.js";
 import { saveDocument } from "./document.js";
 import "./script-selector.js";
 import * as T from "../data/types.js";
@@ -117,23 +117,6 @@ function showErrorToast(message) {
 	}).showToast();
 }
 
-/** Applies a value from a saved settings file, clamping numeric values to the input's bounds. */
-function applySettingValue(input, rawValue) {
-	if (input.type === 'checkbox') {
-		input.checked = Boolean(rawValue);
-		return true;
-	}
-
-	const value = Number(rawValue);
-	if (!Number.isFinite(value))
-		return false;
-
-	const min = input.min === '' ? -Infinity : Number(input.min);
-	const max = input.max === '' ? Infinity : Number(input.max);
-	input.value = Math.min(max, Math.max(min, value));
-	return true;
-}
-
 // System load upon file select handle
 systemLoader.addEventListener('change', async () => {
 	if (!systemLoader.files.length)
@@ -179,13 +162,14 @@ settingsLoader.addEventListener('change', async () => {
 		const data = await settingsLoader.files[0].text();
 		const settings = JSON.parse(data);
 
-		const inputs = Array.from(document.getElementsByTagName('input'));
-		inputs.forEach(input => {
+		settingsOverlay.querySelectorAll('input[type="checkbox"][name]').forEach(input => {
 			const setting = input.name.replace('settings_', '');
-
-			if (settings[setting] !== undefined && applySettingValue(input, settings[setting]))
+			if (settings[setting] !== undefined) {
+				input.checked = Boolean(settings[setting]);
 				input.dispatchEvent(new Event('input'));
+			}
 		});
+		loadNumericSettings(settings);
 
 		// An empty user seed must stay empty; otherwise a previously generated random
 		// seed gets pinned and all subsequent generations would repeat it.

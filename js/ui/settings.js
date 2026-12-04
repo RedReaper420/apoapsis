@@ -4,24 +4,7 @@ import events from "../data/events.js";
 
 import consts from "../data/consts.js";
 
-/**
- * Generates interface elements for a generator setting.
- * 
- * @param {string} tab - Settings tab HTML `id`
- * @param {string} labelText - Setting's displayed name
- * @param {string} id - Setting ID (Enum: `events.Generator.Settings.SETTING`)
- * @param {string} type - Input type
- * @param {{
- * 	def: number|boolean,
- * 	min: number|undefined,
- * 	max: number|undefined
- * }} values - Default value (mandatory), and min and max boundaries (optional, for numeric values)
- * @param {string} options - Input element attributes to assign
- * @param {string} tooltip - Tooltip text
- */
-function generateSetting(tab, labelText, id, type, values, options, tooltip = undefined) {
-	const tabElement = document.getElementById(tab);
-	
+function createSettingRow(tab, labelText, id, tooltip) {
 	const settingContainer = document.createElement('div');
 	settingContainer.classList.add('setting-container');
 
@@ -46,66 +29,236 @@ function generateSetting(tab, labelText, id, type, values, options, tooltip = un
 		labelElement.appendChild(labelTextElement);
 	}
 	settingContainer.appendChild(labelElement);
-	
-	// Input element
-	const inputElement = document.createElement('input');
-	inputElement.type = type;
-	inputElement.name = id;
-	inputElement.id = id;
-	if (type === "number") { inputElement.step = 0.1; }
-	for (const opt in options) { inputElement.setAttribute(opt, options[opt]); }
-	settingContainer.appendChild(inputElement);
+	document.getElementById(tab).appendChild(settingContainer);
+	return settingContainer;
+}
 
-	// Values and listeners for the input
-	if (type === 'checkbox') {
-		inputElement.addEventListener('input', (e) => {
-			eventBus.emit(id, { data: e.currentTarget.checked });
-		});
-		inputElement.checked = values.def;
-	}
-	else {
-		inputElement.addEventListener('input', (e) => {
-			const input = e.currentTarget;
-			const raw = input.value.trim();
-			if (raw === '')
-				return; // Keep the last valid value instead of feeding 0 to the generator.
-
-			const value = Number(raw);
-			if (!Number.isFinite(value))
-				return;
-
-			const min = input.min === '' ? -Infinity : Number(input.min);
-			const max = input.max === '' ? Infinity : Number(input.max);
-			const clamped = Math.min(max, Math.max(min, value));
-			if (clamped !== value)
-				input.value = clamped;
-
-			eventBus.emit(id, { data: clamped });
-		});
-		if (values.min !== undefined) inputElement.min = values.min;
-		if (values.max !== undefined) inputElement.max = values.max;
-		inputElement.value = values.def;
-	}
-	
-	// Reset button
+function addResetButton(container, label, reset) {
 	const resetButton = document.createElement('button');
+	resetButton.type = 'button';
 	resetButton.innerText = '↺';
 	resetButton.classList.add('reset');
-	if (type !== 'checkbox') {
-		resetButton.onclick = () => { 
-			inputElement.value = values.def;
-			inputElement.dispatchEvent(new Event('input'));
-		}
-	}
-	else {
-		resetButton.onclick = () => { 
-			inputElement.checked = values.def;
-			inputElement.dispatchEvent(new Event('input'));
-		}
-	}
-	settingContainer.appendChild(resetButton);
+	resetButton.setAttribute('aria-label', `Reset ${label}`);
+	resetButton.addEventListener('click', reset);
+	container.appendChild(resetButton);
+}
 
-	tabElement.appendChild(settingContainer);
+function generateSetting(tab, label, id, type, values, options, tooltip) {
+	if (type === 'number') {
+		generateNumericSetting(tab, label, [{ id, def: values.def, label }], { ...values, ...options }, tooltip);
+		return;
+	}
+
+	const row = createSettingRow(tab, label, id, tooltip);
+	const input = document.createElement('input');
+	input.type = 'checkbox';
+	input.name = id;
+	input.id = id;
+	input.checked = values.def;
+	input.addEventListener('input', () => eventBus.emit(id, { data: input.checked }));
+	row.appendChild(input);
+
+	addResetButton(row, label, () => {
+		input.checked = values.def;
+		input.dispatchEvent(new Event('input'));
+	});
+}
+
+const numericSettings = [];
+
+export function loadNumericSettings(settings) {
+	for (const load of numericSettings)
+		load(settings);
+}
+
+function generateNumericSetting(tab, label, handles, {
+	min, max, sliderMin = min, sliderMax = max, step = 0.1, logarithmic = false,
+}, tooltip) {
+	const paired = handles.length === 2;
+	const row = createSettingRow(tab, label, handles[0].id, tooltip);
+	row.classList.add('numeric-setting');
+
+	const sliderGroup = document.createElement('div');
+	sliderGroup.className = paired ? 'setting-slider paired' : 'setting-slider';
+	const track = document.createElement('div');
+	track.className = 'setting-slider-track';
+	sliderGroup.appendChild(track);
+
+	const fields = document.createElement('div');
+	fields.className = 'setting-values';
+	const defaults = handles.map(handle => handle.def);
+	const values = [...defaults];
+	const stepsPerUnit = 1 / step;
+
+	const controls = handles.map(({ id, label: handleLabel }, index) => {
+		const slider = document.createElement('input');
+		slider.type = 'range';
+		slider.min = logarithmic ? Math.log(sliderMin) : sliderMin;
+		slider.max = logarithmic ? Math.log(sliderMax) : sliderMax;
+		slider.step = logarithmic ? 'any' : step;
+		slider.setAttribute('aria-label', handleLabel);
+		slider.addEventListener('input', () => setSliderValue(index, slider.valueAsNumber));
+		sliderGroup.appendChild(slider);
+
+		const field = document.createElement('input');
+		field.type = 'number';
+		field.id = id;
+		field.name = id;
+		field.step = step;
+		if (paired)
+			field.setAttribute('aria-label', handleLabel);
+		field.addEventListener('input', () => {
+			const value = field.valueAsNumber;
+			const [lower, upper] = bounds(index);
+			if (Number.isFinite(value) && value >= lower && value <= upper)
+				setValue(index, value, index);
+		});
+		const commit = () => {
+			const value = field.valueAsNumber;
+			setValue(index, Number.isFinite(value) ? value : values[index]);
+		};
+		field.addEventListener('blur', commit);
+		field.addEventListener('keydown', event => {
+			if (event.key === 'Enter')
+				commit();
+		});
+		fields.appendChild(field);
+		return { slider, field };
+	});
+
+	function bounds(index) {
+		if (paired)
+			return index === 0 ? [min, values[1]] : [values[0], max];
+		return [min ?? -Infinity, max ?? Infinity];
+	}
+
+	function render(editingIndex) {
+		controls.forEach(({ slider, field }, index) => {
+			const [lower, upper] = bounds(index);
+			field.min = Number.isFinite(lower) ? lower : '';
+			field.max = Number.isFinite(upper) ? upper : '';
+			if (editingIndex !== index)
+				field.value = values[index];
+			slider.value = logarithmic ? Math.log(values[index]) : values[index];
+			slider.setAttribute('aria-valuetext', String(values[index]));
+			if (logarithmic)
+				slider.setAttribute('aria-valuenow', values[index]);
+			if (paired) {
+				slider.setAttribute('aria-valuemin', lower);
+				slider.setAttribute('aria-valuemax', upper);
+			}
+			const endpoint = paired && index === 0 ? '--start' : '--end';
+			track.style.setProperty(endpoint, `${100 * sliderFraction(slider)}%`);
+		});
+	}
+
+	function publish(index) {
+		eventBus.emit(handles[index].id, { data: values[index] });
+	}
+
+	function setSliderValue(index, position) {
+		const value = logarithmic ? Math.round(Math.exp(position) * stepsPerUnit) / stepsPerUnit : position;
+		setValue(index, value);
+	}
+
+	function setValue(index, value, editingIndex, force = false) {
+		const [lower, upper] = bounds(index);
+		const next = Math.min(upper, Math.max(lower, value));
+		const changed = values[index] !== next;
+		values[index] = next;
+		render(editingIndex);
+		if (changed || force)
+			publish(index);
+	}
+
+	function replaceValues(nextValues) {
+		// Publish the upper bound first if the new range lies above the old one.
+		const order = paired && nextValues[0] > values[1] ? [1, 0] : values.keys();
+		nextValues.forEach((value, index) => { values[index] = value; });
+		render();
+		for (const index of order)
+			publish(index);
+	}
+
+	numericSettings.push(settings => {
+		const loaded = handles.map(({ id }) => Number(settings[id.replace('settings_', '')]));
+		if (paired && loaded.every(Number.isFinite)) {
+			// Load both ends together so neither is constrained by the previous range.
+			const ordered = loaded.map(value => Math.min(max, Math.max(min, value))).sort((a, b) => a - b);
+			replaceValues(ordered);
+		}
+		else {
+			loaded.forEach((value, index) => {
+				if (Number.isFinite(value))
+					setValue(index, value, undefined, true);
+			});
+		}
+	});
+
+	row.append(sliderGroup, fields);
+	addResetButton(row, label, () => replaceValues(defaults));
+	if (paired)
+		bindRangePointer(sliderGroup, track, controls.map(({ slider }) => slider), setSliderValue);
+	render();
+}
+
+function sliderFraction(slider) {
+	return (slider.valueAsNumber - Number(slider.min)) / (Number(slider.max) - Number(slider.min));
+}
+
+function bindRangePointer(group, track, sliders, setSliderValue) {
+	let drag;
+
+	function move(event) {
+		if (drag?.pointerId !== event.pointerId)
+			return;
+
+		// When the thumbs overlap, the direction of the drag picks which end to move.
+		if (drag.index === undefined) {
+			if (event.clientX === drag.startX)
+				return;
+			drag.index = event.clientX < drag.startX ? 0 : 1;
+			sliders[drag.index].focus({ preventScroll: true });
+		}
+
+		const { left, width } = track.getBoundingClientRect();
+		const fraction = (event.clientX - left - drag.offset) / width;
+		const slider = sliders[drag.index];
+		const min = Number(slider.min);
+		slider.valueAsNumber = min + fraction * (Number(slider.max) - min);
+		setSliderValue(drag.index, slider.valueAsNumber);
+	}
+
+	group.addEventListener('pointerdown', event => {
+		if (event.button !== 0 || drag)
+			return;
+
+		const { left, width } = track.getBoundingClientRect();
+		const positions = sliders.map(slider => left + width * sliderFraction(slider));
+		const distances = positions.map(position => Math.abs(event.clientX - position));
+		const overlapping = positions[0] === positions[1];
+		let index = distances[0] < distances[1] ? 0 : 1;
+		if (overlapping)
+			index = event.clientX < positions[0] ? 0 : 1;
+
+		const onThumb = distances[index] <= left - group.getBoundingClientRect().left;
+		event.preventDefault();
+		sliders[index].focus({ preventScroll: true });
+		drag = {
+			pointerId: event.pointerId,
+			startX: event.clientX,
+			index: overlapping && onThumb ? undefined : index,
+			offset: onThumb ? event.clientX - positions[index] : 0,
+		};
+		group.setPointerCapture(event.pointerId);
+		if (!onThumb)
+			move(event);
+	});
+	group.addEventListener('pointermove', move);
+	group.addEventListener('lostpointercapture', event => {
+		if (drag?.pointerId === event.pointerId)
+			drag = undefined;
+	});
 }
 
 /**
@@ -145,34 +298,29 @@ generateSetting(
 
 addRuler('tab_Stars');
 
-// Min star mass input
-generateSetting(
-	'tab_Stars', 
-	'Minimal star mass',
-	events.Generator.Settings.Star.MassMin, 
-	'number',
+// Star mass range
+generateNumericSetting(
+	'tab_Stars',
+	'Star mass',
+	[
+		{
+			id: events.Generator.Settings.Star.MassMin,
+			label: 'Minimal star mass',
+			def: consts.UI_STAR_MASS_MIN_VAL_DEF,
+		},
+		{
+			id: events.Generator.Settings.Star.MassMax,
+			label: 'Maximal star mass',
+			def: consts.UI_STAR_MASS_MAX_VAL_DEF,
+		},
+	],
 	{
-		def: consts.UI_STAR_MASS_MIN_VAL_DEF,
 		min: consts.UI_STAR_MASS_LIM_MIN,
-		max: consts.UI_STAR_MASS_LIM_MAX
+		max: consts.UI_STAR_MASS_LIM_MAX,
+		step: 0.01,
+		logarithmic: true,
 	},
-	{},
-	`Unit: M☉\nValue >= 0.08`
-);
-
-// Max star mass input
-generateSetting(
-	'tab_Stars', 
-	'Maximal star mass',
-	events.Generator.Settings.Star.MassMax, 
-	'number',
-	{
-		def: consts.UI_STAR_MASS_MAX_VAL_DEF,
-		min: consts.UI_STAR_MASS_LIM_MIN,
-		max: consts.UI_STAR_MASS_LIM_MAX
-	},
-	{},
-	`Unit: M☉\nValue <= 150.`
+	`Unit: M☉\nRange: 0.08–150\nLogarithmic scale`
 );
 
 // Use IMF mass sampling toggle
@@ -190,32 +338,26 @@ generateSetting(
 
 addRuler('tab_Stars');
 
-// Min star metallicity input
-generateSetting(
-	'tab_Stars', 
-	'Minimal star metallicity',
-	events.Generator.Settings.Star.MetallicityMin,
-	'number', 
+// Star metallicity range
+generateNumericSetting(
+	'tab_Stars',
+	'Star metallicity',
+	[
+		{
+			id: events.Generator.Settings.Star.MetallicityMin,
+			label: 'Minimal star metallicity',
+			def: consts.UI_STAR_METALLICITY_MIN_VAL_DEF,
+		},
+		{
+			id: events.Generator.Settings.Star.MetallicityMax,
+			label: 'Maximal star metallicity',
+			def: consts.UI_STAR_METALLICITY_MAX_VAL_DEF,
+		},
+	],
 	{
-		def: consts.UI_STAR_METALLICITY_MIN_VAL_DEF,
 		min: consts.UI_STAR_METALLICITY_LIM_MIN,
-		max: consts.UI_STAR_METALLICITY_LIM_MAX
-	},
-	{}
-);
-
-// Max star metallicity input
-generateSetting(
-	'tab_Stars', 
-	'Maximal star metallicity',
-	events.Generator.Settings.Star.MetallicityMax, 
-	'number',
-	{
-		def: consts.UI_STAR_METALLICITY_MAX_VAL_DEF,
-		min: consts.UI_STAR_METALLICITY_LIM_MIN,
-		max: consts.UI_STAR_METALLICITY_LIM_MAX
-	},
-	{}
+		max: consts.UI_STAR_METALLICITY_LIM_MAX,
+	}
 );
 
 // Gaussian distribution for metallicity toggle
@@ -230,7 +372,7 @@ generateSetting(
 	{}
 );
 
-// Mean star metallicity input
+// The metallicity sliders have finite scales; the fields retain their original bounds.
 generateSetting(
 	'tab_Stars', 
 	'Mean star metallicity',
@@ -238,11 +380,13 @@ generateSetting(
 	'number',
 	{
 		def: consts.UI_STAR_METALLICITY_MEAN_VAL_DEF,
+		sliderMin: consts.UI_STAR_METALLICITY_LIM_MIN,
+		sliderMax: consts.UI_STAR_METALLICITY_LIM_MAX,
 	},
 	{ step: 0.05 }
 );
 
-// Standard derivative of star metallicity input
+// Standard deviation of star metallicity input
 generateSetting(
 	'tab_Stars', 
 	'Standard deviation for star metallicity',
@@ -251,6 +395,7 @@ generateSetting(
 	{
 		def: consts.UI_STAR_METALLICITY_STD_VAL_DEF,
 		min: consts.UI_STAR_METALLICITY_STD_LIM_MIN,
+		sliderMax: consts.UI_STAR_METALLICITY_LIM_MAX,
 	},
 	{ step: 0.05 }
 );
@@ -287,7 +432,7 @@ generateSetting(
 		min: consts.UI_PLANET_S_TYPE_SAFETY_FACTOR_LIM_MIN,
 		max: consts.UI_PLANET_S_TYPE_SAFETY_FACTOR_LIM_MAX,
 	},
-	{},
+	{ step: 0.05 },
 	`Determines maximal allowed orbits for planets on S-type orbits.`
 );
 
@@ -315,7 +460,7 @@ generateSetting(
 		min: consts.UI_PLANET_P_TYPE_SAFETY_FACTOR_LIM_MIN,
 		max: consts.UI_PLANET_P_TYPE_SAFETY_FACTOR_LIM_MAX,
 	},
-	{},
+	{ step: 0.05 },
 	`Determines minimal allowed orbits for planets on P-type orbits.`
 );
 
