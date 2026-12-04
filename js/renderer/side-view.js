@@ -163,20 +163,164 @@ function addAtmosphere(icon, body, diameter, compact) {
 	return width;
 }
 
+function appendRow(chart, host, makeMarker, heading) {
+	const orbiters = orbitersOf(host);
+	const planets = orbiters.filter(body => !isStellar(body));
+	const row = createElement('section', 'schematic-row');
+	row.setAttribute('aria-label', heading ?? `System around ${host.name}`);
+	if (heading) row.appendChild(createElement('h2', 'schematic-row-title', heading));
+
+	const orbits = createElement('ul', 'schematic-orbits');
+	const bodies = [host, ...planets];
+	const distances = [0, ...planets.map(orbitalDistance)];
+	// Compress long distances and distribute the available extra width between columns.
+	const innerAxis = distances.find(distance => distance > 0) || 1;
+	const axes = distances.map(distance => Math.log1p(distance / innerAxis));
+	const outerAxis = axes.at(-1) || 1;
+	bodies.forEach((body, index) => {
+		const column = createElement('li', 'schematic-column');
+		appendBody(column, body, makeMarker);
+		if (index < axes.length - 1) {
+			const weight = 100 * (axes[index + 1] - axes[index]) / outerAxis;
+			column.style.setProperty('--orbit-gap-weight', weight);
+		}
+		orbits.appendChild(column);
+	});
+	row.appendChild(orbits);
+	chart.appendChild(row);
+
+	if (host instanceof T.BinaryStar) {
+		for (const component of [host.primary, host.secondary]) {
+			if (component.bodies.length > 0) appendRow(chart, component, makeMarker, `Orbits around ${component.name}`);
+		}
+	}
+	for (const companion of orbiters.filter(isStellar)) {
+		const distance = orbitalDistance(companion);
+		const separation = distance > 0 ? ` · ${formatDistance(distance)}` : '';
+		appendRow(chart, companion, makeMarker, `${companion.name}, companion of ${host.name}${separation}`);
+	}
+}
+
+function appendBody(column, body, makeMarker, compact = false) {
+	if (body instanceof T.Binary) {
+		const pair = createElement('div', 'schematic-pair');
+		const primaryDistance = componentDistance(body.primary);
+		const secondaryDistance = componentDistance(body.secondary);
+		const separation = primaryDistance + secondaryDistance || orbitalDistance(body.primary);
+		const unit = body instanceof T.BinaryStar ? T.units.Dist.AU : T.units.Dist.R_Earth;
+		const gap = 4 + 8 * Math.log1p(new T.Value(separation, T.units.Dist.m).as(unit));
+		pair.style.columnGap = `${Math.min(32, gap)}px`;
+		for (const component of [body.primary, body.secondary]) {
+			const branch = createElement('div', 'schematic-component');
+			appendBody(branch, component, makeMarker, compact);
+			pair.appendChild(branch);
+		}
+		column.appendChild(pair);
+	}
+
+	const marker = makeMarker(body, compact);
+	column.style.setProperty('--orbit-slot', marker.style.getPropertyValue('--icon-slot'));
+	column.appendChild(marker);
+	if (isStellar(body) || body.bodies.length === 0) return;
+
+	const children = createElement('ul', 'schematic-children');
+	for (const orbiter of orbitersOf(body)) {
+		const item = createElement('li', 'schematic-child');
+		appendBody(item, orbiter, makeMarker, true);
+		children.appendChild(item);
+	}
+	column.appendChild(children);
+}
+
+function createMarker(tag, body, compact) {
+	const binary = body instanceof T.Binary;
+	const marker = createElement(tag, binary ? 'schematic-barycenter' : 'schematic-body');
+	const name = binary ? `${body.name} barycenter` : body.name;
+	const distance = markerDistance(body);
+	marker.title = distance > 0 ? `${name} · Semi-major axis ${formatDistance(distance)}` : name;
+	if (compact) marker.classList.add('compact');
+	if (body instanceof T.Star) marker.classList.add('schematic-star');
+
+	if (!binary) {
+		const diameter = iconDiameter(body, compact);
+		const icon = createElement('span', 'schematic-icon');
+		icon.setAttribute('aria-hidden', 'true');
+		icon.style.setProperty('--body-color', body.color || '#a9b7c9');
+		icon.style.setProperty('--diameter', `${diameter}px`);
+		let atmosphereWidth = 0;
+		if (body instanceof T.Star) icon.appendChild(createElement('span', 'schematic-corona'));
+		else if (body instanceof T.Planet) atmosphereWidth = addAtmosphere(icon, body, diameter, compact);
+
+		let ringWidth = 0;
+		if (body instanceof T.Planet && body.rings?.length) {
+			const { outerM, albedo, opacityScale } = getMergedRingVisual(body.rings);
+			ringWidth = diameter * utils.clamp(outerM / body.radius.as(T.units.Dist.m), 1.25, 2.1);
+			icon.classList.add('ringed');
+			icon.style.setProperty('--ring-width', `${ringWidth}px`);
+			icon.style.setProperty('--ring-color', `hsl(37 25% ${45 + 40 * albedo}% / ${opacityScale})`);
+		}
+		marker.style.setProperty('--icon-slot', `${Math.max(compact ? 24 : 32, diameter, ringWidth, atmosphereWidth)}px`);
+		const disc = createElement('span', 'schematic-disc');
+		if (body.sim?.islandMap) drawSurface(disc, body);
+		icon.appendChild(disc);
+		marker.appendChild(icon);
+	}
+	marker.appendChild(createElement('span', 'schematic-label', name));
+
+	return marker;
+}
+
+function renderChart(chart, system, makeMarker) {
+	const root = system?.bodies[0];
+	if (root) appendRow(chart, root, makeMarker);
+	else chart.appendChild(createElement('p', 'schematic-empty', 'Generate or load a system to see its layout.'));
+}
+
+export function createReportSchematic(system) {
+	const template = document.getElementById('schematic-template');
+	const view = template.content.firstElementChild.cloneNode(true);
+	view.prepend(createElement('h2', 'schematic-report-title', 'System side view'));
+	renderChart(view.querySelector('.schematic-chart'), system, (body, compact) => {
+		const link = createMarker('a', body, compact);
+		link.href = `#${encodeURIComponent(body.sim.navMark.dataset.id)}`;
+		return link;
+	});
+
+	// Canvas pixels do not survive HTML serialization.
+	for (const canvas of view.querySelectorAll('canvas.schematic-surface')) {
+		const image = createElement('img', 'schematic-surface');
+		image.src = canvas.toDataURL('image/png');
+		image.alt = '';
+		canvas.replaceWith(image);
+	}
+	return view;
+}
+
 export default class SideView {
-	constructor(element, onSelect) {
+	constructor(onSelect) {
+		const template = document.getElementById('schematic-template');
+		const element = template.content.firstElementChild.cloneNode(true);
+		element.id = 'schematic-view';
+		element.hidden = true;
+		template.before(element);
 		this.element = element;
 		this.main = element.closest('main');
 		this.scroll = element.querySelector('.schematic-scroll');
 		this.chart = element.querySelector('.schematic-chart');
-		this.onSelect = onSelect;
 		this.system = null;
-		this.rows = [];
 		this.markers = new Map();
 		this.selected = null;
 		this.rendered = false;
-		new ResizeObserver(() => this.layout()).observe(this.scroll);
-		document.fonts.ready.then(() => this.layout());
+		this.makeMarker = (body, compact) => {
+			const marker = createMarker('button', body, compact);
+			marker.type = 'button';
+			marker.setAttribute('aria-pressed', String(body === this.selected));
+			marker.addEventListener('click', () => onSelect(body));
+			const markers = this.markers.get(body) ?? [];
+			markers.push(marker);
+			this.markers.set(body, markers);
+			return marker;
+		};
 	}
 
 	get active() {
@@ -198,7 +342,6 @@ export default class SideView {
 		this.system = system;
 		this.markers.clear();
 		this.selected = null;
-		this.rows = [];
 		this.chart.replaceChildren();
 		this.scroll.scrollTop = 0;
 		this.scroll.scrollLeft = 0;
@@ -221,137 +364,8 @@ export default class SideView {
 	}
 
 	render() {
-		if (!this.rendered) {
-			const root = this.system?.bodies[0];
-			if (root) this.appendRow(root);
-			else this.chart.appendChild(createElement('p', 'schematic-empty', 'Generate or load a system to see its layout.'));
-			this.rendered = true;
-		}
-		this.layout();
-	}
-
-	appendRow(host, heading) {
-		const orbiters = orbitersOf(host);
-		const planets = orbiters.filter(body => !isStellar(body));
-		const row = createElement('section', 'schematic-row');
-		row.setAttribute('aria-label', heading ?? `System around ${host.name}`);
-		if (heading) row.appendChild(createElement('h2', 'schematic-row-title', heading));
-
-		const orbits = createElement('ul', 'schematic-orbits');
-		const bodies = [host, ...planets];
-		const columns = bodies.map(body => {
-			const column = createElement('li', 'schematic-column');
-			this.appendBody(column, body);
-			orbits.appendChild(column);
-			return column;
-		});
-		row.appendChild(orbits);
-		this.chart.appendChild(row);
-		this.rows.push({ orbits, columns, distances: [0, ...planets.map(orbitalDistance)] });
-
-		if (host instanceof T.BinaryStar) {
-			for (const component of [host.primary, host.secondary]) {
-				if (component.bodies.length > 0) this.appendRow(component, `Orbits around ${component.name}`);
-			}
-		}
-		for (const companion of orbiters.filter(isStellar)) {
-			const distance = orbitalDistance(companion);
-			const separation = distance > 0 ? ` · ${formatDistance(distance)}` : '';
-			this.appendRow(companion, `${companion.name}, companion of ${host.name}${separation}`);
-		}
-	}
-
-	appendBody(column, body, compact = false) {
-		if (body instanceof T.Binary) {
-			const pair = createElement('div', 'schematic-pair');
-			const primaryDistance = componentDistance(body.primary);
-			const secondaryDistance = componentDistance(body.secondary);
-			const separation = primaryDistance + secondaryDistance || orbitalDistance(body.primary);
-			const unit = body instanceof T.BinaryStar ? T.units.Dist.AU : T.units.Dist.R_Earth;
-			const gap = 4 + 8 * Math.log1p(new T.Value(separation, T.units.Dist.m).as(unit));
-			pair.style.columnGap = `${Math.min(32, gap)}px`;
-			for (const component of [body.primary, body.secondary]) {
-				const branch = createElement('div', 'schematic-component');
-				this.appendBody(branch, component, compact);
-				pair.appendChild(branch);
-			}
-			column.appendChild(pair);
-		}
-
-		const marker = this.createMarker(body, compact);
-		column.style.setProperty('--orbit-slot', marker.style.getPropertyValue('--icon-slot'));
-		column.appendChild(marker);
-		if (isStellar(body) || body.bodies.length === 0) return;
-
-		const children = createElement('ul', 'schematic-children');
-		for (const orbiter of orbitersOf(body)) {
-			const item = createElement('li', 'schematic-child');
-			this.appendBody(item, orbiter, true);
-			children.appendChild(item);
-		}
-		column.appendChild(children);
-	}
-
-	createMarker(body, compact) {
-		const binary = body instanceof T.Binary;
-		const marker = createElement('button', binary ? 'schematic-barycenter' : 'schematic-body');
-		marker.type = 'button';
-		marker.setAttribute('aria-pressed', String(body === this.selected));
-		const name = binary ? `${body.name} barycenter` : body.name;
-		const distance = markerDistance(body);
-		marker.title = distance > 0 ? `${name} · Semi-major axis ${formatDistance(distance)}` : name;
-		marker.addEventListener('click', () => this.onSelect(body));
-		if (compact) marker.classList.add('compact');
-		if (body instanceof T.Star) marker.classList.add('schematic-star');
-
-		if (!binary) {
-			const diameter = iconDiameter(body, compact);
-			const icon = createElement('span', 'schematic-icon');
-			icon.setAttribute('aria-hidden', 'true');
-			icon.style.setProperty('--body-color', body.color || '#a9b7c9');
-			icon.style.setProperty('--diameter', `${diameter}px`);
-			let atmosphereWidth = 0;
-			if (body instanceof T.Star) icon.appendChild(createElement('span', 'schematic-corona'));
-			else if (body instanceof T.Planet) atmosphereWidth = addAtmosphere(icon, body, diameter, compact);
-
-			let ringWidth = 0;
-			if (body instanceof T.Planet && body.rings?.length) {
-				const { outerM, albedo, opacityScale } = getMergedRingVisual(body.rings);
-				ringWidth = diameter * utils.clamp(outerM / body.radius.as(T.units.Dist.m), 1.25, 2.1);
-				icon.classList.add('ringed');
-				icon.style.setProperty('--ring-width', `${ringWidth}px`);
-				icon.style.setProperty('--ring-color', `hsl(37 25% ${45 + 40 * albedo}% / ${opacityScale})`);
-			}
-			marker.style.setProperty('--icon-slot', `${Math.max(compact ? 24 : 32, diameter, ringWidth, atmosphereWidth)}px`);
-			const disc = createElement('span', 'schematic-disc');
-			if (body.sim?.islandMap) drawSurface(disc, body);
-			icon.appendChild(disc);
-			marker.appendChild(icon);
-		}
-		marker.appendChild(createElement('span', 'schematic-label', name));
-
-		const markers = this.markers.get(body) ?? [];
-		markers.push(marker);
-		this.markers.set(body, markers);
-		return marker;
-	}
-
-	layout() {
-		if (!this.active) return;
-		for (const { orbits, columns, distances } of this.rows) {
-			if (columns.length < 2) continue;
-			const style = getComputedStyle(orbits);
-			const insets = parseFloat(style.paddingInlineStart) + parseFloat(style.paddingInlineEnd);
-			const gaps = parseFloat(style.columnGap) * (columns.length - 1);
-			const occupied = columns.reduce((width, column) => width + column.getBoundingClientRect().width, insets + gaps);
-			const available = Math.max(0, this.scroll.clientWidth - occupied);
-			// Compress the distance range without collapsing the innermost orbits.
-			const innerAxis = distances.find(distance => distance > 0) || 1;
-			const axes = distances.map(distance => Math.log1p(distance / innerAxis));
-			const outerAxis = axes.at(-1) || 1;
-			for (let i = 1; i < columns.length; i++) {
-				columns[i].style.marginInlineStart = `${available * (axes[i] - axes[i - 1]) / outerAxis}px`;
-			}
-		}
+		if (this.rendered) return;
+		renderChart(this.chart, this.system, this.makeMarker);
+		this.rendered = true;
 	}
 }

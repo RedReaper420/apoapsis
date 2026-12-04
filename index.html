@@ -8,6 +8,7 @@
 	<link rel="shortcut icon" href="./img/favicon.png">
 	<link rel="stylesheet" href="./toastify.css">
 	<link rel="stylesheet" href="./style.css?v=1.3.0">
+	<link rel="stylesheet" id="schematic-styles" href="./schematic.css">
 	<script type="module" src="./js/main.js?v=1.3.0"></script>
 </head>
 
@@ -243,12 +244,16 @@
 	
 	<canvas id="simCanvas"></canvas>
 	<canvas id="hudCanvas"></canvas>
-	<section id="schematic-view" aria-label="System side view" hidden>
-		<p class="schematic-scale">Sizes and distances are schematic</p>
-		<div class="schematic-scroll" tabindex="0" role="region" aria-label="System layout">
-			<div class="schematic-chart"></div>
-		</div>
-	</section>
+	<template id="schematic-template">
+		<section class="schematic-view" aria-label="System side view">
+			<p class="schematic-scale">Sizes and distances are schematic</p>
+			<div class="schematic-scroll" tabindex="0" role="region" aria-label="System layout">
+				<div class="schematic-viewport">
+					<div class="schematic-chart"></div>
+				</div>
+			</div>
+		</section>
+	</template>
 
 	<!-- Inspector templates -->
 

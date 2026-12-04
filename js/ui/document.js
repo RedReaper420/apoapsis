@@ -1,5 +1,6 @@
 
 import * as T from "../data/types.js";
+import { createReportSchematic } from "../renderer/side-view.js";
 
 export function saveDocument() {
 	const data = generateDocument();
@@ -17,6 +18,9 @@ export function saveDocument() {
 }
 
 function generateDocument() {
+	const system = window.apoapsis_system;
+	const { cssRules } = document.getElementById('schematic-styles').sheet;
+	const schematicStyles = Array.from(cssRules, rule => rule.cssText).join('\n');
 	const partFirst = `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -289,7 +293,21 @@ function generateDocument() {
 			background-color: var(--col-background);
 			width: 100%;
 		}
+
+		.schematic-view {
+			margin-block: 1em;
+		}
+		.schematic-view .schematic-scroll {
+			max-block-size: min(36rem, 70vh);
+		}
+
+		.schematic-report-title {
+			margin: 0;
+			padding: 0.75rem 1.1rem 0;
+			font-size: 1.25rem;
+		}
 	</style>
+	<style>${schematicStyles}</style>
 </head>
 
 <body>
@@ -304,10 +322,13 @@ function generateDocument() {
 		.replace(/'/g, '&#39;');
 
 	const navigation = document.getElementById('navigation').cloneNode(true);
+	navigation.classList.remove('closed');
+	navigation.inert = false;
 	const bodyList = Array.from(navigation.getElementsByClassName('body'));
 	bodyList.forEach(el => {
 		el.innerHTML = `<a href='#${escapeHtml(el.dataset.id)}'>${escapeHtml(el.innerText)}</a>`
 	});
+	navigation.querySelector('#bodyList').before(createReportSchematic(system));
 	
 	let bodies = '';
 	const scan = (body) => {
@@ -324,11 +345,11 @@ function generateDocument() {
 			scan(body.bodies[child]);
 		}
 	}
-	window.apoapsis_system.bodies.forEach(body => { scan(body); });
+	system.bodies.forEach(body => { scan(body); });
 
 	const debug = `<details><summary>Generation Info</summary>
 <textarea cols="120" rows="40">
-${escapeHtml(JSON.stringify(window.apoapsis_system.settings, null, '\t'))}
+${escapeHtml(JSON.stringify(system.settings, null, '\t'))}
 </textarea>
 </details>
 	`;

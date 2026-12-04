@@ -87,7 +87,7 @@ class Renderer {
 		this.trackedBody = null;
 		this.hoverThreshold = 30;
 		this.inspectorElement = document.getElementById('inspector');
-		this.sideView = new SideView(document.getElementById('schematic-view'), (body) => this.focusOnBody(body));
+		this.sideView = new SideView((body) => this.focusOnBody(body));
 
 		this.uiElements = Array.from(document.getElementsByClassName('ui'));
 		this.idle = 0;
