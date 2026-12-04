@@ -42,6 +42,8 @@ const events = Object.freeze({
 
 			Planet: Object.freeze({
 				amountMultiplier:		'settings_planet_amount_multiplier',
+				diskSolidMassMultiplier:	'settings_planet_disk_solid_mass_multiplier',
+				diskWaterIceMultiplier:		'settings_planet_disk_water_ice_multiplier',
 				bonusGiantImpactChance:	'settings_planet_bonus_giant_impact_chance',
 				maxBonusGiantImpacts:	'settings_planet_max_bonus_giant_impacts',
 				binaryChance: 			'settings_planet_binary_chance',

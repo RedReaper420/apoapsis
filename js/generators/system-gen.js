@@ -511,6 +511,12 @@ class SystemGenerator {
 		eventBus.on(events.Generator.Settings.Planet.amountMultiplier, (cb) => {
 			this.settings.planet_amount_multiplier = cb.data;
 		});
+		eventBus.on(events.Generator.Settings.Planet.diskSolidMassMultiplier, (cb) => {
+			this.settings.planet_disk_solid_mass_multiplier = cb.data;
+		});
+		eventBus.on(events.Generator.Settings.Planet.diskWaterIceMultiplier, (cb) => {
+			this.settings.planet_disk_water_ice_multiplier = cb.data;
+		});
 		eventBus.on(events.Generator.Settings.Planet.bonusGiantImpactChance, (cb) => {
 			this.settings.planet_bonus_giant_impact_chance = cb.data;
 		});

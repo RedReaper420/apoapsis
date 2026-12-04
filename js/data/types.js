@@ -341,6 +341,8 @@ export class GeneratorSettings {
 		planet_max_bonus_giant_impacts = consts.UI_PLANET_MAX_BONUS_GIANT_IMPACTS_VAL_DEF,
 		planet_binary_chance = consts.UI_PLANET_BINARY_CHANCE_VAL_DEF,
 		planet_life_chance = consts.UI_PLANET_LIFE_CHANCE_DEF,
+		planet_disk_solid_mass_multiplier = consts.UI_PLANET_DISK_MULT_VAL_DEF,
+		planet_disk_water_ice_multiplier = consts.UI_PLANET_DISK_MULT_VAL_DEF,
 	) {
 		this.version = window.apoapsis_version();
 		
@@ -384,6 +386,8 @@ export class GeneratorSettings {
 		this.planet_max_bonus_giant_impacts = planet_max_bonus_giant_impacts;
 		this.planet_binary_chance = planet_binary_chance;
 		this.planet_life_chance = planet_life_chance;
+		this.planet_disk_solid_mass_multiplier = planet_disk_solid_mass_multiplier;
+		this.planet_disk_water_ice_multiplier = planet_disk_water_ice_multiplier;
 	}
 }
 

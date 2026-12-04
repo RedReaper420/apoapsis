@@ -67,8 +67,13 @@ function generateSetting(tab, label, id, type, values, options, tooltip) {
 const numericSettings = [];
 
 export function loadNumericSettings(settings) {
+	const settingsWithDiskDefaults = {
+		planet_disk_solid_mass_multiplier: consts.UI_PLANET_DISK_MULT_VAL_DEF,
+		planet_disk_water_ice_multiplier: consts.UI_PLANET_DISK_MULT_VAL_DEF,
+		...settings,
+	};
 	for (const load of numericSettings)
-		load(settings);
+		load(settingsWithDiskDefaults);
 }
 
 function generateNumericSetting(tab, label, handles, {
@@ -579,6 +584,32 @@ generateSetting(
 		max: consts.UI_PLANET_AMOUNT_MULT_LIM_MAX,
 	},
 	{}
+);
+
+const diskMultiplierBounds = {
+	def: consts.UI_PLANET_DISK_MULT_VAL_DEF,
+	min: consts.UI_PLANET_DISK_MULT_LIM_MIN,
+	max: consts.UI_PLANET_DISK_MULT_LIM_MAX,
+};
+
+generateSetting(
+	'tab_Planets',
+	'Solid material supply',
+	events.Generator.Settings.Planet.diskSolidMassMultiplier,
+	'number',
+	diskMultiplierBounds,
+	{ step: 0.01, logarithmic: true },
+	'Scales initial planetary core masses before gas accretion and migration. A value of 1 uses the baseline mass profile.'
+);
+
+generateSetting(
+	'tab_Planets',
+	'Water ice content',
+	events.Generator.Settings.Planet.diskWaterIceMultiplier,
+	'number',
+	diskMultiplierBounds,
+	{ step: 0.01, logarithmic: true },
+	'Scales the ratio of water ice to rock and iron in forming planetary cores. A value of 1 uses the baseline composition.'
 );
 
 // Binary chance input

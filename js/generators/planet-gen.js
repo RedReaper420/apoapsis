@@ -54,7 +54,7 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 
 		planet.age = planet.genData.parentStar.age;
 
-		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet, profile));
+		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(settings, planet, profile));
 		planet.envelope = prng.scope([bodySeed, 'envelope'], () => giants.makeGasGiant(planet));
 		
 		planet.mass = new T.Value(
@@ -102,7 +102,7 @@ export function generatePlanet(settings, parentBody, sma, genData, profile = und
 
 		planet.age = planet.genData.parentStar.age;
 		
-		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(planet, undefined, genData.moonDiskIceFraction));
+		planet.core = prng.scope([bodySeed, 'core'], () => generatePlanetCore(settings, planet, undefined, genData.moonDiskIceFraction));
 		planet.envelope = planet.genData.moonType === T.moonTypes.Binary
 			? prng.scope([bodySeed, 'envelope'], () => giants.makeGasGiant(planet)) // Binary component could be converted into a giant planet
 			: new T.Envelope(); // Other moon types are never giant planets
@@ -269,22 +269,33 @@ export function planetGeneration_Stage3(settings, planet) {
 /**
  * Generates a rocky base of a planet/moon, with setted up mass and core composition.
  * 
+ * @param {T.GeneratorSettings} settings - Generation settings.
  * @param {T.Planet} planet A planet for which the core is being generated.
  * @param {object|undefined} profile - Mass curve warping profile.
  * @param {number} [moonDiskIceFraction] - Ice mass fraction supplied by the circumplanetary disk.
  * 
  * @returns {T.Core} A planet core with a certain mass and a set of elements' fractions.
  */
-function generatePlanetCore(planet, profile, moonDiskIceFraction) {
-	const planetCoreMass = prng.scope('mass', () => samplePlanetCoreMass(planet.genData, profile));
+function generatePlanetCore(settings, planet, profile, moonDiskIceFraction) {
+	const solidMassMultiplier = planet.genData.isMoon
+		? 1
+		: settings?.planet_disk_solid_mass_multiplier ?? consts.UI_PLANET_DISK_MULT_VAL_DEF;
+	const planetCoreMass = prng.scope('mass', () => samplePlanetCoreMass(planet.genData, profile, solidMassMultiplier));
 
 	const coreIronFraction = prng.scope('iron', () => sampleCoreIronFraction(planet.genData, planetCoreMass));
 	const coreIceFraction = (1.0 - coreIronFraction) * prng.scope('ice', () => sampleCoreIceFraction(planet.genData));
 	const coreRockFraction = 1.0 - (coreIronFraction + coreIceFraction);
 
 	if (planet.genData.isMoon === false) {
-		// Generating a planet
-		return new T.Core(planetCoreMass, coreIronFraction, coreRockFraction, coreIceFraction);
+		const waterIceMultiplier = settings?.planet_disk_water_ice_multiplier ?? consts.UI_PLANET_DISK_MULT_VAL_DEF;
+		// Reweight the ice relative to both dry materials without changing core mass.
+		const compositionTotal = 1 + coreIceFraction * (waterIceMultiplier - 1);
+		return new T.Core(
+			planetCoreMass,
+			coreIronFraction / compositionTotal,
+			coreRockFraction / compositionTotal,
+			coreIceFraction * waterIceMultiplier / compositionTotal,
+		);
 	}
 	else {
 		// Generating a moon
@@ -331,10 +342,11 @@ function generatePlanetCore(planet, profile, moonDiskIceFraction) {
  * 
  * @param {GenData} genData - Generation data of a planet.
  * @param {object|undefined} profile - Mass curve warping profile.
+ * @param {number} solidMassMultiplier - Scale factor for the initial core mass.
  * 
  * @returns {T.Value} Planet core mass (unit: `Mass`)
  */
-function samplePlanetCoreMass(genData, profile) {
+function samplePlanetCoreMass(genData, profile, solidMassMultiplier) {
 	const star = genData.parentStar;
 	const sma_norm = genData.sma_norm;
 	
@@ -378,6 +390,8 @@ function samplePlanetCoreMass(genData, profile) {
 		const { c1, c2, p1, p2, f1, f2 } = profile;
 		coreMass *= (1 + c1 * Math.cos(Math.pow(sma_norm, p1) * f1)) * (1 + c2 * Math.cos(Math.pow(sma_norm, p2) * f2));
 	}
+
+	coreMass *= solidMassMultiplier;
 
 	// Filtering out very small planets. Those will be automatically removed during the migration simulation.
 	if (coreMass < 0.001)
