@@ -242,7 +242,7 @@ function getPlanetsNumberToGenerate(star, amountMult) {
 
 	const variance = utils.randomRangeGaussian(1/1.5, 1.5);
 
-	return Math.round(averagePlanetsNumber * metallicityMult * variance);
+	return Math.round(averagePlanetsNumber * metallicityMult * variance * amountMult);
 }
 
 /**
