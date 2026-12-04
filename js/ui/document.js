@@ -66,6 +66,10 @@ function generateDocument() {
 			color: var(--col-alt);
 		}
 
+		.body-description {
+			overflow-wrap: anywhere;
+		}
+
 		/* Navigation tree */
 
 		.tree {

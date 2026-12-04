@@ -399,6 +399,12 @@ button {
 	font-size: 90%;
 }
 
+#inspector .body-description {
+	margin: 0.5em 0.25em 0.75em;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+}
+
 /*#region Accordions */
 
 details {

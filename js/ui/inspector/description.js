@@ -1,0 +1,146 @@
+import * as T from "../../data/types.js";
+import { getEyeballOcean } from "../../generators/terrestrial/ocean.js";
+
+const planetLabels = new Map([
+	[T.planetTypes.Terrestrial, 'terrestrial planet'],
+	[T.planetTypes.MiniNeptune, 'mini-Neptune'],
+	[T.planetTypes.GasDwarf, 'gas dwarf'],
+	[T.planetTypes.IceGiant, 'ice giant'],
+	[T.planetTypes.GasGiant, 'gas giant'],
+	[T.planetTypes.BrownDwarf, 'brown dwarf']
+]);
+
+const surfaceLiquids = new Map([
+	['Water', 'liquid water'],
+	['Methane', 'liquid methane'],
+	['Ammonia water', 'a liquid mixture of ammonia and water'],
+	['Lava', 'molten rock']
+]);
+
+const lifeDescriptions = [
+	'',
+	'The model predicts abiogenesis.',
+	'The model predicts microbial life.',
+	'The model predicts multicellular life.',
+	'The model predicts complex life.',
+	'The model predicts a civilization.'
+];
+
+function describeOrbit(body) {
+	const host = body.parentBody;
+	if (host instanceof T.Binary) {
+		if (host.primary === body || host.secondary === body) {
+			const companion = host.primary === body ? host.secondary : host.primary;
+			return companion?.name ? ` in a binary with ${companion.name}` : ' in a binary';
+		}
+		if (host.primary?.name && host.secondary?.name)
+			return ` orbiting both ${host.primary.name} and ${host.secondary.name}`;
+		return ' orbiting a binary';
+	}
+	if (!host?.name) return '';
+	return body.isTidallyLocked ? ` tidally locked to ${host.name}` : ` orbiting ${host.name}`;
+}
+
+function countPlanetaryBodies(body) {
+	return (body.bodies ?? []).reduce((count, child) => {
+		if (child instanceof T.BinaryPlanet)
+			return count + Number(child.primary instanceof T.Planet) + Number(child.secondary instanceof T.Planet);
+		return count + Number(child instanceof T.Planet);
+	}, 0);
+}
+
+function describeSurface(planet, eyeball) {
+	if (eyeball?.lavaClimate) return 'Molten rock pools on its hottest side.';
+	const localLiquid = surfaceLiquids.get(eyeball?.liquidName);
+	if (eyeball?.hasLiquid && localLiquid) {
+		return eyeball.hasIce
+			? `Its warmer regions have ${localLiquid}, while ice persists in colder areas.`
+			: `Parts of its surface have ${localLiquid}.`;
+	}
+	if (eyeball?.canVaporize) return 'Surface volatiles evaporate in its hottest regions.';
+
+	const cover = planet.oceanCover;
+	if (!(cover > 0 && cover <= 1)) return '';
+	if (planet.ocean === 'Water (frozen)') {
+		if (cover === 1) return 'Water ice covers its entire surface.';
+		if (cover >= 0.95) return 'Water ice covers nearly the entire surface.';
+		return 'Water ice covers part of its surface.';
+	}
+	if (planet.ocean === 'Water' && cover >= 0.05)
+		return `An ocean of liquid water covers about ${Math.round(cover * 100)}% of its surface.`;
+	const liquid = surfaceLiquids.get(planet.ocean);
+	return liquid ? `Its surface has ${liquid}.` : '';
+}
+
+function describeSatellites(planet) {
+	const moons = countPlanetaryBodies(planet);
+	const ringed = planet.rings?.length > 0;
+	if (!ringed && moons === 0) return '';
+	const satellites = moons === 1 ? 'one moon' : `${moons} moons`;
+	if (ringed && moons > 0) return `It has rings and ${satellites}.`;
+	return ringed ? 'It has rings.' : `It has ${satellites}.`;
+}
+
+function describeAtmosphere(planet) {
+	const pressure = planet.atmosphere?.pressure?.as?.(T.units.Press.atm);
+	if (!(pressure > 0 && Number.isFinite(pressure))) return '';
+	const majorGas = Object.entries(planet.atmosphere.composition ?? {})
+		.find(([, fraction]) => fraction > 0.5)?.[0];
+	if (!majorGas) return '';
+	return `Its atmosphere is mostly ${majorGas}, with a surface pressure of ${Number(pressure.toPrecision(2))} atm.`;
+}
+
+function describePlanet(planet) {
+	const terrestrial = planet.type === T.planetTypes.Terrestrial;
+	const moon = planet.parentBody instanceof T.Planet ||
+		(planet.parentBody instanceof T.BinaryPlanet && planet.parentBody.primary !== planet && planet.parentBody.secondary !== planet);
+	const core = planet.core?.composition;
+	let label = moon ? 'moon' : planetLabels.get(planet.type) ?? 'planet';
+	if (!moon && terrestrial && core && core.rock > core.ice && core.rock > core.iron)
+		label = 'rocky planet';
+	// Older saves can have different classification text. Only reuse the known temperature labels.
+	const temperature = /^(super-cold|cold|temperate|super-hot|hot)\b/i.exec(planet.classification)?.[0].toLowerCase();
+	const kind = temperature ? `${temperature} ${label}` : label;
+	const article = /^[aeiou]/i.test(kind) ? 'An' : 'A';
+	const intro = `${article} ${kind}${describeOrbit(planet)}.`;
+
+	const eyeball = terrestrial && typeof planet.ocean === 'string' ? getEyeballOcean(planet) : null;
+	let life = terrestrial && Number.isInteger(planet.life) ? lifeDescriptions[planet.life] : '';
+	if (life && planet.life === 2 && planet.ocean === 'Water (frozen)' &&
+		(planet.isTidallyLocked === false || moon))
+		life = 'The model predicts microbial life in an ocean beneath the ice.';
+
+	return [
+		intro,
+		life,
+		terrestrial && describeSurface(planet, eyeball),
+		describeSatellites(planet),
+		terrestrial && describeAtmosphere(planet)
+	].filter(Boolean).slice(0, 3).join(' ');
+}
+
+/** Builds a short description from the current body data, independent of the scene and DOM. */
+export default function describeBody(body) {
+	if (body instanceof T.Planet) return describePlanet(body);
+
+	if (body instanceof T.Star) {
+		const spectralClass = /^[OBAFGKM]\dV?$/i.test(body.type) ? `${body.type.replace(/V$/i, '')}V` : '';
+		const label = spectralClass ? `${spectralClass} main-sequence star` : 'star';
+		const article = /^[AFMO]/i.test(spectralClass) ? 'An' : 'A';
+		const planets = countPlanetaryBodies(body);
+		const companions = planets === 1 ? ' One planet orbits it.' : planets > 1 ? ` ${planets} planets orbit it.` : '';
+		return `${article} ${label}${describeOrbit(body)}.${companions}`;
+	}
+
+	if (body instanceof T.Binary) {
+		const stellar = body instanceof T.BinaryStar;
+		const label = stellar ? 'binary star system' : 'binary planet system';
+		const pair = body.primary?.name && body.secondary?.name ? ` made up of ${body.primary.name} and ${body.secondary.name}` : '';
+		const orbiters = countPlanetaryBodies(body);
+		const noun = stellar ? 'planet' : 'moon';
+		const shared = orbiters === 1 ? ` One ${noun} orbits the pair.` : orbiters > 1 ? ` ${orbiters} ${noun}s orbit the pair.` : '';
+		return `A ${label}${pair}.${shared}`;
+	}
+
+	return '';
+}
