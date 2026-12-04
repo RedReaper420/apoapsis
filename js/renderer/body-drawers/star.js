@@ -7,6 +7,9 @@ import { getBodyTiltQuaternion } from "../body-drawers.js";
 const _zAxis = new THREE.Vector3(0, 0, 1);
 const _qTilt = new THREE.Quaternion();
 const _qSpin = new THREE.Quaternion();
+const _qCorona = new THREE.Quaternion();
+const _cameraNormal = new THREE.Vector3();
+const _coronaNormal = new THREE.Vector3();
 
 let sharedStarSphereGeo = null;
 let sharedCoronaPlaneGeo = null;
@@ -485,8 +488,23 @@ export default function drawStar(simTime = 0) {
 	b3d.starMesh.scale.setScalar(coreRadius);
 	b3d.coronaMesh.scale.setScalar(coronaRadius);
 
-	// Billboard corona towards active camera
-	b3d.coronaMesh.quaternion.copy(rend.cameraController.activeCamera.quaternion);
+	const camera = rend.cameraController.activeCamera;
+	b3d.coronaMesh.quaternion.copy(camera.quaternion);
+	let limbRadius = coreRadius;
+	if (camera.isPerspectiveCamera) {
+		// Face the observer along this star's sightline so the corona lies behind its visible surface.
+		_cameraNormal.copy(_zAxis).applyQuaternion(camera.quaternion);
+		_coronaNormal.subVectors(camera.position, b3d.group.position);
+		const distanceSq = _coronaNormal.lengthSq();
+		const radiusSq = coreRadius * coreRadius;
+		if (_cameraNormal.dot(_coronaNormal) > 0 && distanceSq > radiusSq) {
+			_coronaNormal.normalize();
+			_qCorona.setFromUnitVectors(_cameraNormal, _coronaNormal);
+			b3d.coronaMesh.quaternion.premultiply(_qCorona);
+			// Tangent rays reach the billboard beyond the sphere's physical radius.
+			limbRadius /= Math.sqrt(1 - radiusSq / distanceSq);
+		}
+	}
 
 	const rotPeriodSec = Math.max(1, this.rotationPeriod.as(T.units.Time.s));
 	const trueRotationSpeed = -(2 * Math.PI / rotPeriodSec);
@@ -507,5 +525,5 @@ export default function drawStar(simTime = 0) {
 	b3d.coronaMat.uniforms.uRotation.value = rotation % (Math.PI * 2);
 	b3d.coronaMat.uniforms.uTime.value = animTime;
 	b3d.coronaMat.uniforms.uShowCorona.value = Boolean(rend.setting_showStarsCorona);
-	b3d.coronaMat.uniforms.uCoreRatio.value = coreRadius / Math.max(1e-4, coronaRadius);
+	b3d.coronaMat.uniforms.uCoreRatio.value = limbRadius / Math.max(1e-4, coronaRadius);
 }
