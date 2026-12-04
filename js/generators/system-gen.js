@@ -186,21 +186,9 @@ class SystemGenerator {
 
 		const calculateOrbitalPeriodAndSpeed = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
 			if (body.parentBody !== null) {
-				let host = body.parentBody;
-				if (body.parentBody instanceof T.Binary) {
-					if (body.companion)
-						host = body.companion;
-				}
-
 				const a = body.sma.as(T.units.Dist.m);
-				const M = body.parentBody === host
-					? host.mass.as(T.units.Mass.kg) // Small body orbiting a central body case
-					: body.parentBody.mass.as(T.units.Mass.kg); // Two bodies orbiting each other case
-				
-				const orbitalPeriod = 2 * Math.PI * Math.sqrt( (a ** 3) / (consts.PHY_G * M) );
-				body.orbitalPeriod = new T.Value(orbitalPeriod, T.units.Time.s);
-
-				const orbitalSpeed = (2 * Math.PI * a) / orbitalPeriod;
+				body.orbitalPeriod = planetGen.calculateOrbitalPeriod(body);
+				const orbitalSpeed = (2 * Math.PI * a) / body.orbitalPeriod.as(T.units.Time.s);
 				body.orbitalSpeed = new T.Value(orbitalSpeed, T.units.Spd.m_s);
 			}
 

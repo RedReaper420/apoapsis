@@ -4,9 +4,12 @@ import * as T from "../../data/types.js";
 
 import * as terrestrial from "./terrestrial.js";
 import * as atmosphere from "./atmosphere.js";
+import { getWaterEyeballHabitat } from "./ocean.js";
 
 const WATER_FREEZING_TEMPERATURE = 273.15; // K
 const ICE_THERMAL_CONDUCTIVITY = 3; // W/(m K)
+const REFERENCE_HABITAT_COVER = 0.2;
+const REFERENCE_PHOTOSYNTHETIC_LIGHT = 0.2; // Fraction of the sphere with overhead illumination
 
 // Bulk silicate Earth heat production at 4.567 Gy, from McDonough et al. (2020), Table 3.
 // https://doi.org/10.1029/2019GC008865
@@ -41,14 +44,16 @@ function getRadiogenicHeatFlux(planet, radius) {
 }
 
 /**
- * Calculates life presense on a planet.
+ * Calculates life presence on a planet.
  * 
  * If post-prokaryotic life calculated and set, the planet's atmosphere will be transformed.
  * 
- * @param {T.Planet} planet 
- * @returns 
+ * @param {T.Planet} planet
+ * @param {number} lifeChance
+ * @param {() => import("./ocean.js").OrbitalTemperatureRanges} [getTemperatureRanges]
+ * @returns {number}
  */
-export function calculateLife(planet, lifeChance) {
+export function calculateLife(planet, lifeChance, getTemperatureRanges) {
 	let lifeLevel = 0; // 0: No life
 
 	planet.lifeHistory = new Map();
@@ -65,21 +70,29 @@ export function calculateLife(planet, lifeChance) {
 	if ((planet.ocean === 'Dry') || (planet.ocean === 'Lava'))
 		return lifeLevel;
 
-	if (planet.oceanCover < 0.2)
+	const getHabitat = () => getWaterEyeballHabitat(planet, getTemperatureRanges);
+	let eyeball = getHabitat();
+	const surfaceWater = eyeball?.area();
+	const hasOpenWater = surfaceWater?.water > 0;
+	if (!hasOpenWater && planet.oceanCover < 0.2)
 		return lifeLevel;
 
 	const radius = planet.radius.as(T.units.Dist.m);
-	const isFrozen = planet.ocean.includes('frozen');
+	const isFrozen = !hasOpenWater && (planet.ocean.includes('frozen') || eyeball?.iceTemperature != null);
+	if (eyeball && !hasOpenWater && !isFrozen)
+		return lifeLevel;
+
+	const habitatTemperature = hasOpenWater ? surfaceWater.temperature
+		: eyeball?.iceTemperature ?? planet.temperature.as(T.units.Temp.K);
 	let liquidDepth = planet.oceanDepth.as(T.units.Dist.m);
-	if (planet.ocean === 'Water (frozen)') {
+	if (isFrozen && planet.ocean.includes('Water')) {
 		const tidalFlux = planet.F_tidal?.total ?? 0;
 		const internalHeatFlux = tidalFlux + getRadiogenicHeatFlux(planet, radius);
 		if (!Number.isFinite(internalHeatFlux) || internalHeatFlux <= 0)
 			return lifeLevel;
 
 		// Estimate the thickness of an ice shell conducting the internal heat flux.
-		const surfaceTemperature = planet.temperature.as(T.units.Temp.K);
-		const temperatureDifference = Math.max(0, WATER_FREEZING_TEMPERATURE - surfaceTemperature);
+		const temperatureDifference = Math.max(0, WATER_FREEZING_TEMPERATURE - habitatTemperature);
 		const iceThickness = ICE_THERMAL_CONDUCTIVITY * temperatureDifference / internalHeatFlux;
 		liquidDepth -= iceThickness;
 	}
@@ -108,9 +121,10 @@ export function calculateLife(planet, lifeChance) {
 	if (planet.ocean.includes('Methane')) expTime *= 50; // Extremely low temperatures, even lower dielectric permeability
 	
 	// Reactions slow down exponentially with decreasing temperature. Deceleration ramps up around 200K
-	expTime *= 1 / (1 - Math.exp(-1 * (0.015 ** 3) * (planet.temperature.as(T.units.Temp.K) ** 3)));
+	expTime *= 1 / (1 - Math.exp(-1 * (0.015 ** 3) * habitatTemperature ** 3));
 
-	const prebioticOrigin = Math.max(10, -expTime * Math.log(1 - prng()));
+	const microbialDelay = hasOpenWater ? getHabitatDelay(surfaceWater.water) : 1;
+	const prebioticOrigin = Math.max(10, -expTime * microbialDelay * Math.log(1 - prng()));
 	timestamp += prebioticOrigin; // Similar to Earth chronology: around 4000 Myr ago
 
 	if (timestamp > planetAge)
@@ -121,7 +135,7 @@ export function calculateLife(planet, lifeChance) {
 
 	expTime *= 2; // Prokaryotes expected emergence time is 200 Myr
 
-	const prokaryoticOrigin = Math.max(20, -expTime * Math.log(1 - prng()));
+	const prokaryoticOrigin = Math.max(20, -expTime * microbialDelay * Math.log(1 - prng()));
 	timestamp += prokaryoticOrigin; // Similar to Earth chronology: around 3800 Myr ago
 
 	if (timestamp > planetAge)
@@ -140,12 +154,17 @@ export function calculateLife(planet, lifeChance) {
 
 	expTime *= 9; // Multicellular life emergence time is 1800 Myr
 
-	const multicellularOrigin = Math.max(180, -expTime * Math.log(1 - prng()));
+	const photosyntheticWater = eyeball?.area(273, 340);
+	if (photosyntheticWater && photosyntheticWater.water === 0)
+		return lifeLevel;
+
+	const multicellularDelay = photosyntheticWater ? getHabitatDelay(photosyntheticWater.water) : 1;
+	const multicellularOrigin = Math.max(180, -expTime * multicellularDelay * Math.log(1 - prng()));
 	
 	let GOE_triggered = false;
 	if ((timestamp + (multicellularOrigin * 5/6)) <= planetAge) {
 		// Similar to Earth chronology: around 2300 Myr ago
-		GOE_triggered = greatOxidationEvent(planet);
+		GOE_triggered = greatOxidationEvent(planet, photosyntheticWater, getHabitat);
 	}
 
 	timestamp += multicellularOrigin; // Similar to Earth chronology: around 2000 Myr ago
@@ -162,7 +181,8 @@ export function calculateLife(planet, lifeChance) {
 	}
 	
 	// Assumed that if a planet has turned into a snowball or lost its water ocean after the GOE, complex life cannot emerge
-	if (planet.ocean.includes('frozen') || !planet.ocean.includes('Water'))
+	eyeball = getHabitat();
+	if (!planet.ocean.includes('Water') || (!eyeball && planet.ocean.includes('frozen')))
 		return lifeLevel;
 
 	// ====== COMPLEX LIFE GATES & MODIFIERS ======
@@ -173,7 +193,8 @@ export function calculateLife(planet, lifeChance) {
 	const F_tidal = planet.F_tidal ? planet.F_tidal.total : 0;
 
 	// Complex eukaryotic metabolism & protein stability thermal window (-5°C .. +52°C)
-	if ((T_surf < 268) || (T_surf > 325))
+	const complexHabitat = eyeball?.area(268, 325);
+	if (complexHabitat ? complexHabitat.water === 0 : (T_surf < 268 || T_surf > 325))
 		return lifeLevel;
 
 	// Deep panthalassic ocean with high-pressure ice (Ice VI/VII) sealing the mantle prevents mineral & phosphorus cycling
@@ -203,7 +224,9 @@ export function calculateLife(planet, lifeChance) {
 
 	// Climatic & seasonal stress from tidal locking or extreme axial tilt
 	const tiltDeg = getEffectiveAxialTiltDeg(planet);
-	if (isStarLocked)
+	if (complexHabitat)
+		expTime *= getHabitatDelay(complexHabitat.water);
+	else if (isStarLocked)
 		expTime *= 2.0;
 	if (tiltDeg > 65)
 		expTime *= 2.0;
@@ -213,7 +236,8 @@ export function calculateLife(planet, lifeChance) {
 		expTime *= 1 + 0.5 * F_tidal;
 
 	// Suboptimal thermal edges slow down complex macroscopic evolution
-	if ((T_surf < 275) || (T_surf > 315))
+	const complexTemperature = complexHabitat?.temperature ?? T_surf;
+	if ((complexTemperature < 275) || (complexTemperature > 315))
 		expTime *= 1.5;
 
 	const cambrianExplosion = Math.max(150, -expTime * Math.log(1 - prng()));
@@ -228,7 +252,8 @@ export function calculateLife(planet, lifeChance) {
 	// ====== CIVILIZATION GATES & MODIFIERS ======
 
 	// Technological civilization requires exposed land (for fire & metallurgy) and sufficient ocean (for hydrological stability)
-	if ((planet.oceanCover < 0.25) || (planet.oceanCover > 0.92))
+	const coast = eyeball?.area(269, 318);
+	if (coast ? (coast.water === 0 || coast.land === 0) : (planet.oceanCover < 0.25 || planet.oceanCover > 0.92))
 		return lifeLevel;
 
 	// Surface gravity limits for large terrestrial fauna, relief, and spacefaring capability
@@ -247,7 +272,7 @@ export function calculateLife(planet, lifeChance) {
 		return lifeLevel;
 
 	// Stricter climatic & geological stability for civilization emergence
-	if ((T_surf < 269) || (T_surf > 318))
+	if (!coast && (T_surf < 269 || T_surf > 318))
 		return lifeLevel;
 	if (F_tidal > 1.0)
 		return lifeLevel;
@@ -257,10 +282,11 @@ export function calculateLife(planet, lifeChance) {
 	// Base expected sapience & civilization emergence time (Myr), modulated by environmental drivers
 	let civExpTime = 1200 * getCivilizationEnvironmentFactor(planet, {
 		isStarLocked,
+		coast,
 		tiltDeg,
 		g_Earth,
 		P_O2,
-		T_surf,
+		T_surf: coast?.temperature ?? T_surf,
 		F_tidal,
 	});
 
@@ -274,6 +300,11 @@ export function calculateLife(planet, lifeChance) {
 	planet.lifeHistory.set('Civilization', timestamp);
 
 	return lifeLevel;
+}
+
+// Smaller habitats slow each transition, with the original rate at the reference coverage.
+function getHabitatDelay(area) {
+	return Math.sqrt(Math.max(1, REFERENCE_HABITAT_COVER / area));
 }
 
 /**
@@ -359,7 +390,7 @@ function getEffectiveAxialTiltDeg(planet) {
  * Calculates combined environmental multiplier for civilization emergence time.
  * 
  * @param {T.Planet} planet 
- * @param {{ isStarLocked: boolean, tiltDeg: number, g_Earth: number, P_O2: number, F_tidal: number }} env 
+ * @param {{ isStarLocked: boolean, coast?: { water: number, land: number }, tiltDeg: number, g_Earth: number, P_O2: number, T_surf: number, F_tidal: number }} env
  * @returns {number}
  */
 function getCivilizationEnvironmentFactor(planet, env) {
@@ -405,7 +436,7 @@ function getCivilizationEnvironmentFactor(planet, env) {
 	// 2. Tidal locking & day length (diurnal rhythms and habitat diversity)
 	if (env.isStarLocked) {
 		// Static sun in the sky, narrow terminator belt, no diurnal cycle (compounds with moonlessness)
-		factor *= 2.5;
+		if (!env.coast) factor *= 2.5;
 	}
 	else if (planet.rotationPeriod) {
 		const rotDays = Math.abs(planet.rotationPeriod.as(T.units.Time.d));
@@ -430,7 +461,9 @@ function getCivilizationEnvironmentFactor(planet, env) {
 	}
 
 	// 4. Land/Ocean balance (optimal coastline complexity & continental diversity around 60-75% ocean cover)
-	const cover = planet.oceanCover;
+	const cover = env.coast ? env.coast.water / (env.coast.water + env.coast.land) : planet.oceanCover;
+	if (env.coast)
+		factor *= getHabitatDelay(Math.min(env.coast.water, env.coast.land));
 	if ((cover >= 0.55) && (cover <= 0.78)) {
 		factor *= 0.90;
 	}
@@ -471,14 +504,17 @@ function getCivilizationEnvironmentFactor(planet, env) {
 /**
  * Attempts to convert the planet's atmosphere composition into Earth-like.
  * @param {T.Planet} planet 
+ * @param {{ light: number }|undefined} photosyntheticWater
+ * @param {() => ReturnType<typeof getWaterEyeballHabitat>} getHabitat
  * @returns {boolean} Event trigger status
  */
-function greatOxidationEvent(planet) {
+function greatOxidationEvent(planet, photosyntheticWater, getHabitat) {
 	const T_surf = planet.temperature.as(T.units.Temp.K);
 	const P_surf = planet.atmosphere.pressure.as(T.units.Press.atm);
 	const h2 = planet.atmosphere.composition['H2'] || 0;
 
-	const isHabitableThermal = (273 <= T_surf) && (T_surf <= 340);
+	const strength = photosyntheticWater ? Math.min(1, photosyntheticWater.light / REFERENCE_PHOTOSYNTHETIC_LIGHT) : 1;
+	const isHabitableThermal = photosyntheticWater ? strength > 0 : (273 <= T_surf && T_surf <= 340);
 	const isHabitablePressure = (0.4 <= P_surf) && (P_surf <= 10.0);
 
 	if (!(isHabitableThermal && isHabitablePressure && (h2 < 0.05)))
@@ -498,9 +534,15 @@ function greatOxidationEvent(planet) {
 	if (currentComp['CO'])  currentComp['CO']  *= prng.range(0.001, 0.005) * massFactor; // Carbon monoxide oxidation
 	if (currentComp['SO2']) currentComp['SO2'] *= prng.range(0.001, 0.005) * massFactor * volcanicRetention; // Sulfur dioxide scrubbing
 
+	if (strength < 1) {
+		for (const [gas, target] of Object.entries(currentComp)) {
+			const initial = planet.atmosphere.composition[gas] ?? 0;
+			currentComp[gas] = initial + strength * (target - initial);
+		}
+	}
 	applyDryComposition(planet, currentComp);
 
-	if (planet.ocean.includes('frozen')) {
+	if (planet.ocean.includes('frozen') && (!photosyntheticWater || !(getHabitat()?.area().water > 0))) {
 		// "Second chance": greenhouse gases accumulation
 		const composition = { ...planet.atmosphere.composition };
 		composition.O2 = (composition.O2 || 0) * prng.range(0.75, 0.85);

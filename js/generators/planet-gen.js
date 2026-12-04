@@ -245,7 +245,8 @@ export function planetGeneration_Stage3(settings, planet) {
 			}
 
 			planet.life = prng.scope('life', () =>
-				life.calculateLife(planet, settings.planet_life_chance)
+				life.calculateLife(planet, settings.planet_life_chance,
+					() => getOrbitalTemperatureRanges(planet, calculateSynodicDay(planet)))
 			);
 			planet.vegetationColor = terrestrial.getVegetationColor(planet);
 			planet.glowColor = getGlowColor(planet.temperature);
@@ -884,9 +885,8 @@ export function calculateSynodicDay(planet) {
 	const sign = isNotMoon 
 		? planet.rotationPeriod.value < 0 ? 1 : -1 // Accounting for retrograde rotation for planets
 		: planet.genData.retrograde ? 1 : -1; // Accounting for retrograde orbital motion for moons
-	const P_orb = isNotMoon // (Host) planet orbital period
-		? planet.orbitalPeriod.as(T.units.Time.s)
-		: planet.parentBody.orbitalPeriod.as(T.units.Time.s);
+	const orbiter = isNotMoon ? planet : planet.parentBody;
+	const P_orb = (orbiter.orbitalPeriod ?? calculateOrbitalPeriod(orbiter)).as(T.units.Time.s);
 	const T_syn = (T_rot * P_orb) / Math.abs(P_orb + sign * T_rot);
 
 	return new T.Value(T_syn, T.units.Time.s);
@@ -900,6 +900,18 @@ export function setMinMaxTemperature(planet) {
 	// Giants get orbital effective-temperature limits from their flux balance.
 	if (planet.type !== T.planetTypes.Terrestrial) return;
 
+	const { periapsis, apoapsis } = getOrbitalTemperatureRanges(planet, planet.synodicDay);
+	planet.temperature_max = new T.Value(periapsis.hot, T.units.Temp.K);
+	planet.temperature_min = new T.Value(apoapsis.cold, T.units.Temp.K);
+}
+
+export function calculateOrbitalPeriod(body) {
+	const mass = body.parentBody.mass.as(T.units.Mass.kg);
+	const distance = body.sma.as(T.units.Dist.m);
+	return new T.Value(2 * Math.PI * Math.sqrt(distance ** 3 / (consts.PHY_G * mass)), T.units.Time.s);
+}
+
+function getOrbitalTemperatureRanges(planet, synodicDay) {
 	const temp = planet.temperature.as(T.units.Temp.K);
 	const t_eq = planet.temperature_eq.as(T.units.Temp.K);
 	const t_eff = planet.temperature_eff.as(T.units.Temp.K);
@@ -922,7 +934,7 @@ export function setMinMaxTemperature(planet) {
 	const tau_rad = tau_surf + tau_0 * Math.pow(p, 0.8);
 
 	// Solar day
-	const P_sol = planet.synodicDay.as(T.units.Time.d);
+	const P_sol = synodicDay.as(T.units.Time.d);
 	const rot_ratio = tau_rad / P_sol;
 
 	const f_rot = 1 - Math.exp(-0.75 * rot_ratio); // Rotational smoothing coefficient
@@ -950,15 +962,14 @@ export function setMinMaxTemperature(planet) {
 	const eccentricity = (!planet.genData.isMoon) && (planet.companion === undefined)
 		? planet.eccentricity
 		: planet.parentBody.eccentricity;
-	const peri_factor = Math.sqrt(1 / (1 - eccentricity));
-	const apo_factor = Math.sqrt(1 / (1 + eccentricity));
-
-	// Final results
-	const temp_max = t_int + t_max * peri_factor;
-	const temp_min = Math.max(t_int + t_min * apo_factor, consts.PHY_TEMP_COSMIC_BACKGROUND);
-
-	planet.temperature_max = new T.Value(temp_max, T.units.Temp.K);
-	planet.temperature_min = new T.Value(temp_min, T.units.Temp.K);
+	const atDistance = distanceFactor => {
+		const fluxFactor = Math.sqrt(1 / distanceFactor);
+		return {
+			cold: Math.max(t_int + t_min * fluxFactor, consts.PHY_TEMP_COSMIC_BACKGROUND),
+			hot: t_int + t_max * fluxFactor,
+		};
+	};
+	return { periapsis: atDistance(1 - eccentricity), apoapsis: atDistance(1 + eccentricity) };
 }
 
 /**

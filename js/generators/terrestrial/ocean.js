@@ -136,22 +136,22 @@ export function getWaterSaturationPressure(temperature) {
 }
 
 /** Derives the local ocean phases of a terrestrial planet locked to its stellar host. */
-export function getEyeballOcean(planet) {
+export function getEyeballOcean(planet, temperatureRange) {
 	if (!(planet instanceof T.Planet) || planet.type !== T.planetTypes.Terrestrial || !planet.isTidallyLocked)
 		return null;
 
 	const host = planet.parentBody;
 	if (!(host instanceof T.Star) && !(host instanceof T.BinaryStar))
 		return null;
-	const cold = planet.temperature_min?.as?.(T.units.Temp.K);
-	const hot = planet.temperature_max?.as?.(T.units.Temp.K);
+	const cold = temperatureRange?.cold ?? planet.temperature_min?.as?.(T.units.Temp.K);
+	const hot = temperatureRange?.hot ?? planet.temperature_max?.as?.(T.units.Temp.K);
 	if (!(cold > 0 && cold < hot && Number.isFinite(hot)))
 		return null;
 
 	// The dayside T^4 rises with the cosine of the angle from the substellar point.
 	const coldFourth = cold ** 4;
 	const hotFourth = hot ** 4;
-	const phaseLine = temperature => temperature <= cold ? -1 : (temperature ** 4 - coldFourth) / (hotFourth - coldFourth);
+	const phaseLine = temperature => getDaysideTemperatureLine(temperature, coldFourth, hotFourth);
 	if ((planet.ocean === 'Dry' || planet.ocean === OCEANS.lava.name) && planet.core?.composition?.rock > 0
 		&& cold < LAVA_SOLIDUS && hot > LAVA_FLOW_TEMPERATURE) {
 		return {
@@ -223,6 +223,62 @@ export function getEyeballOcean(planet) {
 		waterIceCover: methane ? getMethaneWaterIceCover(planet, frozenMethane) : 0,
 		inferredOcean
 	};
+}
+
+function getDaysideTemperatureLine(temperature, coldFourth, hotFourth) {
+	const fourth = temperature ** 4;
+	return fourth <= coldFourth ? -1 : (fourth - coldFourth) / (hotFourth - coldFourth);
+}
+
+/** @typedef {{ cold: number, hot: number }} DayNightTemperatureRange */
+/** @typedef {{ periapsis: DayNightTemperatureRange, apoapsis: DayNightTemperatureRange }} OrbitalTemperatureRanges */
+
+/**
+ * Estimates habitable areas as fractions of the whole sphere.
+ * @param {T.Planet} planet
+ * @param {() => OrbitalTemperatureRanges} [getTemperatureRanges]
+ */
+export function getWaterEyeballHabitat(planet, getTemperatureRanges) {
+	if (!getTemperatureRanges || !planet.isTidallyLocked ||
+		!(planet.parentBody instanceof T.Star || planet.parentBody instanceof T.BinaryStar) ||
+		(planet.ocean !== OCEANS.water.name && planet.ocean !== `${OCEANS.water.name} (frozen)`))
+		return null;
+
+	const { periapsis, apoapsis } = getTemperatureRanges();
+	const climate = getEyeballOcean(planet, { cold: apoapsis.cold, hot: periapsis.hot });
+	if (climate?.liquidName !== OCEANS.water.name)
+		return null;
+
+	const pressure = planet.atmosphere.pressure.as(T.units.Press.Pa);
+	const boil = climate.canVaporize
+		? getWaterVaporizationTemperature(apoapsis.cold, periapsis.hot, pressure)
+		: Infinity;
+	const line = (temperature, { cold, hot }) => getDaysideTemperatureLine(temperature, cold ** 4, hot ** 4);
+	const iceTemperature = periapsis.cold < WATER_TRIPLE_TEMPERATURE &&
+		pressure >= getWaterSaturationPressure(periapsis.cold) ? periapsis.cold : null;
+
+	function area(minimum = WATER_TRIPLE_TEMPERATURE, maximum = Infinity) {
+		// At each point, water must stay warm enough at apoapsis and cool enough at periapsis.
+		const low = Math.max(0, line(Math.max(minimum, WATER_TRIPLE_TEMPERATURE), apoapsis));
+		const high = Math.min(1, line(Math.min(maximum, boil), periapsis));
+		if (!climate.hasLiquid || !(high > low))
+			return { water: 0, land: 0, light: 0, temperature: 0 };
+
+		// In the cosine coordinate equal widths have equal area. Estimate the background ocean
+		// as uniform and fill the remaining area inside the substellar basin.
+		const basinLow = Math.min(high, Math.max(low, climate.basinEdge));
+		const span = (high - low) / 2;
+		const basin = (high - basinLow) / 2;
+		const water = climate.terrainCover * span + (1 - climate.terrainCover) * basin;
+		const light = (climate.terrainCover * (high ** 2 - low ** 2) +
+			(1 - climate.terrainCover) * (high ** 2 - basinLow ** 2)) / 4;
+		const cosine = water > 0 ? light / water : (low + high) / 2;
+		const cold = apoapsis.cold ** 4 + cosine * (apoapsis.hot ** 4 - apoapsis.cold ** 4);
+		const hot = periapsis.cold ** 4 + cosine * (periapsis.hot ** 4 - periapsis.cold ** 4);
+		return { water, land: span - water, light, temperature: ((cold + hot) / 2) ** 0.25 };
+	}
+
+	return { area, iceTemperature };
 }
 
 function getMethaneWaterIceCover(planet, frozenMethane) {
