@@ -62,8 +62,8 @@ const COMPOSITE_FRAGMENT_SHADER = `
 		vec3 bloom =
 			texture2D(uBloomTex0, vUv).rgb * 1.00 +
 			texture2D(uBloomTex1, vUv).rgb * 0.85 +
-			texture2D(uBloomTex2, vUv).rgb * 0.65 +
-			texture2D(uBloomTex3, vUv).rgb * 0.45;
+			texture2D(uBloomTex2, vUv).rgb * 0.72 +
+			texture2D(uBloomTex3, vUv).rgb * 0.53;
 
 		bloom *= uStrength * 0.5;
 
@@ -110,7 +110,7 @@ export default class BloomPipeline {
 
 		this.threshold = 0.37;
 		this.softKnee = 0.50;
-		this.strength = 1.65;
+		this.strength = 2.10;
 
 		const isWebGL2 = Boolean(webgl.capabilities?.isWebGL2);
 		const maxSamples = webgl.capabilities?.maxSamples ?? 0;
