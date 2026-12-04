@@ -403,6 +403,7 @@ button {
 	margin: 0.5em 0.25em 0.75em;
 	line-height: 1.4;
 	overflow-wrap: anywhere;
+	text-align: justify;
 }
 
 /*#region Accordions */
