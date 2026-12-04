@@ -58,10 +58,6 @@ function showSystemNotFoundToast() {
 }
 
 eventBus.on(events.Generator.Generation.Completed, (cb) => {
-	const generateButton = document.querySelector('button[name=generate]');
-	if (generateButton)
-		generateButton.disabled = false;
-
 	if (cb.status === 'found')
 		showSystemFoundToast();
 	else if (cb.status === 'not_found')
@@ -272,9 +268,12 @@ function handleButtonClick(button) {
 
 	switch (button.name) {
 		case 'generate': {
-			// Generation (especially with filters) can take a while; prevent overlapping runs.
-			button.disabled = true;
 			eventBus.emit(events.Generator.Generation.Start);
+			break;
+		}
+
+		case 'stopFiltering': {
+			eventBus.emit(events.Generator.Generation.StopFilter);
 			break;
 		}
 		

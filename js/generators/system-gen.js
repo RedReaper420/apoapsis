@@ -325,6 +325,13 @@ class SystemGenerator {
 		this._generating = true;
 
 		const genStatus = document.getElementById('genStatus');
+		const generateButton = document.querySelector('button[name=generate]');
+		const stopFilterButton = document.querySelector('button[name=stopFiltering]');
+		const previousSystem = this.system;
+		const previousSeed = this.settings.seed;
+		let filterStopped = false;
+		let unsubscribeStop;
+		generateButton.disabled = true;
 
 		try {
 			const isFilterOn = document.getElementById('enable_filter').checked;
@@ -346,10 +353,17 @@ class SystemGenerator {
 			// Used in filtration scripts
 			let finish = () => { gen = false; status = true; }
 
-			if (isFilterOn)
+			if (isFilterOn) {
+				unsubscribeStop = eventBus.on(events.Generator.Generation.StopFilter, () => {
+					filterStopped = true;
+				});
+				stopFilterButton.hidden = false;
+				stopFilterButton.disabled = false;
 				eval(pregen);
+			}
 
-			while (gen && (attempts < attemptsLimit)) {
+			let nextYield = performance.now() + 16;
+			while (gen && !filterStopped && (attempts < attemptsLimit)) {
 				const seedOverride = varySeed
 					? (attempts === 0 ? baseSeed : `${baseSeed}#attempt${attempts}`)
 					: undefined;
@@ -378,11 +392,19 @@ class SystemGenerator {
 					this.system.bodies.forEach(body => { filter(body) });
 
 					// Let the browser repaint and process input during long filter runs.
-					if (gen && attempts % 10 === 0) {
+					if (gen && attempts < attemptsLimit && performance.now() >= nextYield) {
 						genStatus.innerText = `⏳ (${attempts}/${attemptsLimit} attempts${attemptNote})`;
-						await new Promise(requestAnimationFrame);
+						await new Promise(resolve => setTimeout(resolve, 0));
+						nextYield = performance.now() + 16;
 					}
 				}
+			}
+
+			if (filterStopped) {
+				this.system = previousSystem;
+				this.settings.seed = previousSeed;
+				genStatus.innerText = `⏹ Filter stopped (${attempts}/${attemptsLimit} attempts${attemptNote})`;
+				return;
 			}
 
 			if (isFilterOn) {
@@ -407,11 +429,12 @@ class SystemGenerator {
 		catch (error) {
 			console.error('Generation failed:', error);
 			genStatus.innerText = `❌ Generation failed: ${error.message}`;
-			const generateButton = document.querySelector('button[name=generate]');
-			if (generateButton)
-				generateButton.disabled = false;
 		}
 		finally {
+			unsubscribeStop?.();
+			stopFilterButton.hidden = true;
+			stopFilterButton.disabled = true;
+			generateButton.disabled = false;
 			this._generating = false;
 		}
 	}

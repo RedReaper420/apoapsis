@@ -3,6 +3,7 @@ const events = Object.freeze({
 	Generator: Object.freeze({
 		Generation: Object.freeze({
 			Start:			'generator:generation_start',
+			StopFilter:		'generator:generation_stop_filter',
 			Completed:		'generator:generation_completed',
 		}),
 		

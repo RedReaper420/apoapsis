@@ -87,7 +87,7 @@ main {
 	opacity: 1;
 	transition: opacity var(--transition-speed-slow);
 
-	&.hidden {
+	&.hidden:not(:has(button[name="stopFiltering"]:not([hidden]))) {
 		opacity: 0;
 		/* Invisible UI must not swallow canvas clicks/taps. */
 		pointer-events: none;
