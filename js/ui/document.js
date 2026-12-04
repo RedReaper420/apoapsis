@@ -68,6 +68,7 @@ function generateDocument() {
 
 		.body-description {
 			overflow-wrap: anywhere;
+			text-align: justify;
 		}
 
 		/* Navigation tree */
