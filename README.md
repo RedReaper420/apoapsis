@@ -16,7 +16,7 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 ## Screenshots
 
-<details><summary>Old 2D release (v1.2.2) screenshots</summary>
+<details><summary>Old 2D release (v1) screenshots</summary>
 <p>
 
 |<img alt="Screenshot - UI" src="https://github.com/user-attachments/assets/6620398b-f32b-4d80-a96e-03c6c852d37e" />|<img alt="Screenshot - Rocky planet w/ magnetic field and its moon, illuminated from two sides" src="https://github.com/user-attachments/assets/4bc21ac6-1b96-4129-8392-78d4e842bd2b" />|
