@@ -216,7 +216,8 @@ export function generateSphericalPlanetMap(
 	seed = undefined,
 	vegetationColor = null,
 	systemSeed = prng.getBaseSeed(),
-	waterIceCover = 0
+	waterIceCover = 0,
+	showVolcanicDetail = false
 ) {
 	const texRng = seed !== undefined ? aleaPRNG(systemSeed, seed, 'surface-map') : Math.random;
 	FastNoise.reseed(texRng);
@@ -246,6 +247,7 @@ export function generateSphericalPlanetMap(
 	const heights = new Float32Array(totalPixels);
 	const detailNoise = new Float32Array(totalPixels);
 	const biomeNoise = hasVegetation ? new Float32Array(totalPixels) : null;
+	const volcanicData = showVolcanicDetail ? new Uint8Array(totalPixels * 4) : null;
 	let index = 0;
 
 	for (let y = 0; y < height; y++) {
@@ -271,6 +273,18 @@ export function generateSphericalPlanetMap(
 			const ridge = 1.0 - Math.abs(n4);
 			heights[index] = n1 + n2 * 0.5 + n3 * 0.25 + n4 * 0.125 + n5 * 0.0625;
 			detailNoise[index] = ridge * 0.65 + (n5 * 0.5 + 0.5) * 0.35;
+			if (volcanicData) {
+				// Coast relief, two signed fissure fields and broad patches of activity.
+				const offset = index * 4;
+				const coast = 0.5 + 0.36 * n2 + 0.22 * n3 + 0.18 * n4 + 0.11 * n5;
+				const majorFissure = 0.5 + 0.40 * n3 + 0.12 * n4 + 0.08 * n5;
+				const minorFissure = 0.5 + 0.43 * n4 + 0.10 * n3 + 0.07 * n5;
+				const activity = 0.5 + 0.36 * n1 + 0.14 * n2 + 0.12 * n3 + 0.07 * n5;
+				volcanicData[offset] = utils.clamp(Math.round(coast * 255), 0, 255);
+				volcanicData[offset + 1] = utils.clamp(Math.round(majorFissure * 255), 0, 255);
+				volcanicData[offset + 2] = utils.clamp(Math.round(minorFissure * 255), 0, 255);
+				volcanicData[offset + 3] = utils.clamp(Math.round(activity * 255), 0, 255);
+			}
 			if (biomeNoise) {
 				// Combine mid-frequency moisture variation with latitude envelope
 				const moisture = (n2 * 0.55 + n3 * 0.30 + n4 * 0.15) * 0.5 + 0.5;
@@ -443,6 +457,7 @@ export function generateSphericalPlanetMap(
 
 	canvas.materialMap = { data: matData, width, height };
 	if (waterIceData) canvas.waterIceMap = { data: waterIceData, width, height };
+	if (volcanicData) canvas.volcanicMap = { data: volcanicData, width, height };
 	return canvas;
 }
 

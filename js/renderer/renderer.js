@@ -17,6 +17,9 @@ import CameraController from "./camera-controller.js";
 import BloomPipeline from "./bloom.js";
 import Skybox from "./skybox.js";
 
+const VOLCANISM_START_TEMPERATURE = 850;
+const VOLCANISM_FULL_TEMPERATURE = 1600;
+
 class Renderer {
 	constructor () {
 		this.canvas = document.getElementById('simCanvas');
@@ -214,6 +217,7 @@ class Renderer {
 						child.material.uniforms.uMaterialMap.value.dispose();
 					}
 					child.material.uniforms?.uWaterIceMap?.value?.dispose();
+					child.material.uniforms?.uVolcanicMap?.value?.dispose();
 					child.material.dispose();
 				}
 			}
@@ -296,8 +300,13 @@ class Renderer {
 			});
 
 			let surfaceMap = null;
+			let volcanicActivity = 0;
 			const eyeballOcean = getEyeballOcean(body);
 			if (body instanceof T.Planet) {
+				if (body.type === T.planetTypes.Terrestrial && (body.ocean === 'Dry' || body.ocean === 'Lava') && body.core?.composition?.rock > 0) {
+					const temperature = body.temperature.as(T.units.Temp.K);
+					volcanicActivity = utils.clamp((temperature - VOLCANISM_START_TEMPERATURE) / (VOLCANISM_FULL_TEMPERATURE - VOLCANISM_START_TEMPERATURE), 0, 1);
+				}
 				const planetMapSeed = body.genData?.seed || body.name;
 				const vegColor = body.vegetationColor ?? getVegetationColor(body);
 				let oceanType = body.ocean || 'Dry';
@@ -314,7 +323,8 @@ class Renderer {
 						planetMapSeed,
 						vegColor,
 						system.settings?.seed,
-						eyeballOcean?.waterIceCover
+						eyeballOcean?.waterIceCover,
+						volcanicActivity > 0 || Boolean(eyeballOcean?.lavaClimate)
 					)
 					: generateGiantBandMap(body.color, body.type, 256, 128, planetMapSeed);
 			}
@@ -334,7 +344,8 @@ class Renderer {
 					trail: [],
 					isSystem: false,
 					islandMap: surfaceMap,
-					eyeballOcean
+					eyeballOcean,
+					volcanicActivity
 				},
 				enumerable: false,
 				writable: true,

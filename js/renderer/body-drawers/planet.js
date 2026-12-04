@@ -107,12 +107,14 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform sampler2D uMap;
 	uniform sampler2D uMaterialMap;
 	uniform sampler2D uWaterIceMap;
+	uniform sampler2D uVolcanicMap;
 	uniform vec3 uBaseColor;
 	uniform vec3 uOceanColor;
 	uniform vec3 uWaterIceColor;
 	uniform bool uHasMap;
 	uniform bool uHasMaterialMap;
 	uniform bool uHasWaterIceMap;
+	uniform bool uHasVolcanicMap;
 	uniform bool uEnableLighting;
 	uniform int uSurfaceMode; // 0 = Terrestrial, 1 = Gas planet
 	uniform int uOceanType;   // 0 = Dry, 1 = Liquid, 2 = Ice (frozen), 3 = Lava
@@ -123,6 +125,7 @@ const PLANET_FRAGMENT_SHADER = `
 	uniform vec3 uEyeballLiquidTint;
 	uniform vec2 uLavaTemperatureFourth; // Nightside and substellar temperatures raised to the fourth power
 	uniform vec2 uLavaPhaseTemperatures;  // Onset of melting and transition to mobile magma
+	uniform float uVolcanicActivity;
 	uniform float uLandRoughness;
 	uniform float uLandMetalness;
 	uniform float uBumpStrength;
@@ -173,16 +176,41 @@ const PLANET_FRAGMENT_SHADER = `
 		}
 	}
 
-	void applyLavaClimate(inout vec3 color, out float meltMask, inout float feature, vec2 grad) {
+	float fissureLine(float field, float width) {
+		float signedDistance = field * 2.0 - 1.0;
+		float antialias = clamp(fwidth(signedDistance) * 0.65, 0.004, 0.14);
+		return 1.0 - smoothstep(max(0.0, width - antialias), width + antialias, abs(signedDistance));
+	}
+
+	float volcanicFissures(vec4 detail) {
+		float width = mix(0.045, 0.105, uVolcanicActivity);
+		float major = fissureLine(detail.g, width);
+		float nearMajor = 1.0 - smoothstep(0.10, 0.38, abs(detail.g * 2.0 - 1.0));
+		float minor = fissureLine(detail.b, width * 0.60) * nearMajor;
+		// Fade unresolved lines before their mip levels converge on the zero contour.
+		float detailFade = 1.0 - smoothstep(0.035, 0.11, length(fwidth(vLocalPos)));
+		return max(major, 0.75 * minor) * detailFade;
+	}
+
+	void applyLavaClimate(inout vec3 color, out float meltMask, out float emissionMask, out float heatFeature, vec4 detail, float fissures) {
 		float cosine = clamp(dot(normalize(vRelScenePos), uEyeballStarDir), 0.0, 1.0);
 		float temperature = sqrt(sqrt(mix(uLavaTemperatureFourth.x, uLavaTemperatureFourth.y, cosine)));
-		float relief = mix(feature, clamp(length(grad), 0.0, 1.0), 0.30);
-		float localMeltingTemperature = temperature - (relief - 0.5) * 48.0;
-		meltMask = smoothstep(uLavaPhaseTemperatures.x, uLavaPhaseTemperatures.y, localMeltingTemperature);
+		float substellarTemperature = sqrt(sqrt(uLavaTemperatureFourth.y));
+		float shoreTemperature = clamp(uLavaPhaseTemperatures.y - 32.0 + (detail.r - 0.5) * 410.0,
+			uLavaPhaseTemperatures.x + 8.0, substellarTemperature - 12.0);
+		float shoreline = temperature - shoreTemperature;
+		float shoreWidth = clamp(fwidth(shoreline) * 0.65, 2.5, 12.0);
+		meltMask = smoothstep(-shoreWidth, shoreWidth, shoreline);
+
 		float heat = smoothstep(uLavaPhaseTemperatures.x, uLavaPhaseTemperatures.y + 850.0, temperature);
-		feature = mix(heat, relief, 0.20);
-		vec3 lavaColor = uOceanColor * mix(0.18, 0.85, pow(feature, 1.4));
-		color = mix(color, lavaColor, meltMask);
+		float plateThreshold = mix(0.40, 0.60, heat);
+		float plates = smoothstep(plateThreshold - 0.055, plateThreshold + 0.055, detail.a + (detail.r - 0.5) * 0.26);
+		float crust = plates * (1.0 - 0.90 * fissures);
+		heatFeature = mix(0.22 + 0.75 * heat, 0.10 + 0.16 * heat, crust);
+		emissionMask = meltMask * mix(1.0, 0.13, crust);
+		vec3 moltenColor = uOceanColor * mix(0.24, 0.77, heat);
+		vec3 crustColor = color * 0.35 + vec3(0.042, 0.027, 0.020);
+		color = mix(color, mix(moltenColor, crustColor, crust), meltMask);
 	}
 
 	vec3 shadeTerrestrial(
@@ -194,7 +222,8 @@ const PLANET_FRAGMENT_SHADER = `
 		float ndotv,
 		vec2 grad,
 		float featureVal,
-		float oceanMask
+		float oceanMask,
+		float lavaEmissionMask
 	) {
 		bool hasFluidOrIce = (uOceanType != 0) && (oceanMask > 0.001);
 		float effMask = hasFluidOrIce ? oceanMask : 0.0;
@@ -287,10 +316,10 @@ const PLANET_FRAGMENT_SHADER = `
 			shaded = mix(landLit, oceanLit, effMask);
 		}
 
-		if (uOceanType == 3 && effMask > 0.001) {
+		if (uOceanType == 3 && lavaEmissionMask > 0.001) {
 			float lavaHeat = clamp(featureVal, 0.0, 1.0);
 			vec3 hotLavaCol = mix(uOceanColor, vec3(1.0, 0.72, 0.22), pow(lavaHeat, 1.8));
-			float lavaGlow = (0.32 + 0.85 * pow(lavaHeat, 1.5)) * effMask;
+			float lavaGlow = (0.32 + 0.85 * pow(lavaHeat, 1.5)) * lavaEmissionMask;
 			shaded = max(shaded, hotLavaCol * lavaGlow) + hotLavaCol * (lavaGlow * 0.35);
 		}
 
@@ -368,11 +397,14 @@ const PLANET_FRAGMENT_SHADER = `
 		vec2 grad = (matSample.rg - 0.5) * 2.0 * poleFade;
 		float featureVal = matSample.b;
 		float oceanMask = matSample.a;
+		float lavaEmissionMask = oceanMask;
+		vec4 volcanicDetail = uHasVolcanicMap ? texture2D(uVolcanicMap, vUv) : vec4(0.5);
+		float fissures = uHasVolcanicMap ? volcanicFissures(volcanicDetail) : 0.0;
 		bool localLava = uLavaTemperatureFourth.y > 0.0;
-		if (localLava) applyLavaClimate(surfaceColor, oceanMask, featureVal, grad);
+		if (localLava) applyLavaClimate(surfaceColor, oceanMask, lavaEmissionMask, featureVal, volcanicDetail, fissures);
 
 		vec3 shaded = (uSurfaceMode == 0)
-			? shadeTerrestrial(surfaceColor, geomNormal, tangent, bitangent, viewDir, ndotv, grad, featureVal, oceanMask)
+			? shadeTerrestrial(surfaceColor, geomNormal, tangent, bitangent, viewDir, ndotv, grad, featureVal, oceanMask, lavaEmissionMask)
 			: shadeGasPlanet(surfaceColor, geomNormal, tangent, bitangent, ndotv, grad, featureVal);
 
 		// Thermal glow for super-hot (>700K) planets and Brown Dwarfs
@@ -380,7 +412,16 @@ const PLANET_FRAGMENT_SHADER = `
 			float centerFactor = clamp(ndotv, 0.0, 1.0);
 			vec3 hotCore = mix(uGlowColor.rgb, vec3(1.0, 0.95, 0.55), pow(centerFactor, 2.0) * 0.6);
 			float trans = (uSurfaceMode == 1) ? mix(1.35, 0.55, featureVal) : mix(1.15, 0.80, featureVal);
-			shaded += hotCore * (uGlowColor.a * 0.85 * trans);
+			float diffuseGlow = mix(1.0, 0.20, smoothstep(0.0, 0.30, uVolcanicActivity));
+			shaded += hotCore * (uGlowColor.a * 0.85 * trans * diffuseGlow);
+		}
+
+		if (uVolcanicActivity > 0.0 && fissures > 0.0) {
+			float activityThreshold = mix(0.64, 0.24, uVolcanicActivity);
+			float region = smoothstep(activityThreshold, activityThreshold + 0.11, volcanicDetail.a);
+			float glow = fissures * region * smoothstep(0.0, 0.28, uVolcanicActivity);
+			vec3 veinColor = mix(vec3(0.72, 0.10, 0.012), vec3(1.0, 0.44, 0.065), uVolcanicActivity);
+			shaded = max(shaded, veinColor * glow) + veinColor * (0.24 * glow);
 		}
 
 		gl_FragColor = vec4(shaded, 1.0);
@@ -478,6 +519,7 @@ export default function drawPlanet(simTime = 0) {
 		let mapTexture = null;
 		let materialTexture = null;
 		let waterIceTexture = null;
+		let volcanicTexture = null;
 
 		if (this.sim.islandMap) {
 			mapTexture = new THREE.CanvasTexture(this.sim.islandMap);
@@ -491,6 +533,9 @@ export default function drawPlanet(simTime = 0) {
 			if (this.sim.islandMap.waterIceMap) {
 				waterIceTexture = createSurfaceDataTexture(this.sim.islandMap.waterIceMap, THREE.RedFormat);
 			}
+			if (this.sim.islandMap.volcanicMap) {
+				volcanicTexture = createSurfaceDataTexture(this.sim.islandMap.volcanicMap, THREE.RGBAFormat);
+			}
 		}
 
 		const matParams = getPlanetMaterialParams(this);
@@ -502,12 +547,14 @@ export default function drawPlanet(simTime = 0) {
 				uMap: { value: mapTexture },
 				uMaterialMap: { value: materialTexture },
 				uWaterIceMap: { value: waterIceTexture },
+				uVolcanicMap: { value: volcanicTexture },
 				uBaseColor: { value: new THREE.Vector3(c.r / 255, c.g / 255, c.b / 255) },
 				uOceanColor: { value: new THREE.Vector3(oc.r / 255, oc.g / 255, oc.b / 255) },
 				uWaterIceColor: { value: waterIceColor },
 				uHasMap: { value: Boolean(mapTexture) },
 				uHasMaterialMap: { value: Boolean(materialTexture) },
 				uHasWaterIceMap: { value: Boolean(waterIceTexture) },
+				uHasVolcanicMap: { value: Boolean(volcanicTexture) },
 				uEnableLighting: { value: Boolean(rend.setting_enableLighting) },
 				uSurfaceMode: { value: matParams.surfaceMode },
 				uOceanType: { value: lavaClimate ? 3 : (eyeballOcean ? 2 : matParams.oceanType) },
@@ -518,6 +565,7 @@ export default function drawPlanet(simTime = 0) {
 				uEyeballLiquidTint: { value: liquidTint },
 				uLavaTemperatureFourth: { value: new THREE.Vector2(lavaClimate?.coldFourth ?? 0, lavaClimate?.hotFourth ?? 0) },
 				uLavaPhaseTemperatures: { value: new THREE.Vector2(lavaClimate?.solidus ?? 0, lavaClimate?.flowTemperature ?? 0) },
+				uVolcanicActivity: { value: this.sim.volcanicActivity ?? 0 },
 				uLandRoughness: { value: matParams.landRoughness },
 				uLandMetalness: { value: matParams.landMetalness },
 				uBumpStrength: { value: matParams.bumpStrength },
