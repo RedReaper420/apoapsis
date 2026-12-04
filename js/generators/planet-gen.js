@@ -1070,52 +1070,28 @@ function calculateESI(planet) {
 	return ESI;
 }
 
+/** Returns the temperature label and its display color for a temperature in kelvin. */
+export function getPlanetTemperatureCategory(kelvin) {
+	// Thresholds near the methane boiling point, the NaCl-water eutectic, water boiling point and Draper point.
+	if (kelvin < 110) return { label: 'super-cold', color: 'cornflowerblue' };
+	if (kelvin < 250) return { label: 'cold', color: 'lightblue' };
+	if (kelvin < 370) return { label: 'temperate', color: 'lightgreen' };
+	if (kelvin < 800) return { label: 'hot', color: 'goldenrod' };
+	return { label: 'super-hot', color: 'crimson' };
+}
+
 /**
- * Gets a planet's classification.
- * 
- * Temperature - composition - mass
- * 
- * @param {T.Planet} planet 
+ * Gets a planet's classification by temperature, composition and mass.
+ * @param {T.Planet} planet
  */
 function getPlanetClassification(planet) {
-	const capitalizeFirstLetter = (str) => { return str.charAt(0).toUpperCase() + str.slice(1) };
-
-	const temp = planet.temperature.as(T.units.Temp.K);
+	const { label, color } = getPlanetTemperatureCategory(planet.temperature.as(T.units.Temp.K));
 	const mass = planet.mass.as(T.units.Mass.M_Earth);
-
-	let tempCat = '';
-	let tempCatStyle = '';
-
-	if (temp < 110) { 
-		// < -163°C, below the methane's boiling point (-161.58°C)
-		tempCat = 'super-cold'; 
-		tempCatStyle = 'cornflowerblue';
-	}
-	else if (temp < 250) {
-		// < -23°C, below the eutectic mixture of NaCl and H2O (23.3%, -21.2°C)
-		tempCat = 'cold';
-		tempCatStyle = 'lightblue';
-	}
-	else if (temp < 370) {
-		// < 97°C, below the water's boiling point (100°C)
-		tempCat = 'temperate';
-		tempCatStyle = 'lightgreen';
-	}
-	else if (temp < 800) {
-		// < 527°C, below the Draper point (~525°C)
-		tempCat = 'hot';
-		tempCatStyle = 'goldenrod';
-	}
-	else {
-		// Above ~525°C solid materials start to glow in visible light (Draper point)
-		tempCat = 'super-hot';
-		tempCatStyle = 'crimson';
-	}
 
 	// Keep the classification as plain text and store the color separately, so that
 	// inspectors and exported reports never have to inject generator-produced HTML.
-	planet.classificationColor = tempCatStyle;
-	tempCat = capitalizeFirstLetter(tempCat);
+	planet.classificationColor = color;
+	const tempCat = label.charAt(0).toUpperCase() + label.slice(1);
 
 	let compCat = '';
 	switch (planet.type) {

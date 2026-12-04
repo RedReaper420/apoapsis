@@ -57,6 +57,7 @@ export function calculateLife(planet, lifeChance, getTemperatureRanges) {
 	let lifeLevel = 0; // 0: No life
 
 	planet.lifeHistory = new Map();
+	planet.lifeOriginHabitat = undefined;
 
 	// Assumed no life in giant planets' atmospheres
 	if (planet.type !== T.planetTypes.Terrestrial)
@@ -132,6 +133,17 @@ export function calculateLife(planet, lifeChance, getTemperatureRanges) {
 
 	lifeLevel++; // 1: Abiogenesis
 	planet.lifeHistory.set('Abiogenesis', timestamp);
+	// Record the initial habitat before oxygenation can alter the surface climate.
+	if (isFrozen)
+		planet.lifeOriginHabitat = T.lifeHabitats.SubglacialOcean;
+	else if (hasOpenWater)
+		planet.lifeOriginHabitat = T.lifeHabitats.WarmSideWater;
+	else if (planet.ocean === 'Water')
+		planet.lifeOriginHabitat = T.lifeHabitats.SurfaceWater;
+	else if (planet.ocean === 'Ammonia water')
+		planet.lifeOriginHabitat = T.lifeHabitats.SurfaceAmmoniaWater;
+	else if (planet.ocean === 'Methane')
+		planet.lifeOriginHabitat = T.lifeHabitats.SurfaceMethane;
 
 	expTime *= 2; // Prokaryotes expected emergence time is 200 Myr
 

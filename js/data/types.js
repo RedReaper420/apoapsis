@@ -497,6 +497,7 @@ export class Planet extends Body {
 
 		/** @type {GenData} */ this.genData = {};
 		/** @type {boolean} */ this.hasLife = false;
+		/** @type {string|undefined} */ this.lifeOriginHabitat = undefined;
 	}
 }
 
@@ -750,6 +751,14 @@ export const moonTypes = Object.freeze({
 	Binary: 'Binary',
 	Impact: 'Impact',
 	Regular: 'Regular'
+});
+
+export const lifeHabitats = Object.freeze({
+	SubglacialOcean: 'subglacial-ocean',
+	WarmSideWater: 'warm-side-water',
+	SurfaceWater: 'surface-water',
+	SurfaceAmmoniaWater: 'surface-ammonia-water',
+	SurfaceMethane: 'surface-methane'
 });
 
 export const migrationStatus = Object.freeze({

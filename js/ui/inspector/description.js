@@ -1,4 +1,5 @@
 import * as T from "../../data/types.js";
+import { getPlanetTemperatureCategory } from "../../generators/planet-gen.js";
 import { getEyeballOcean } from "../../generators/terrestrial/ocean.js";
 
 const planetLabels = new Map([
@@ -17,14 +18,22 @@ const surfaceLiquids = new Map([
 	['Lava', 'molten rock']
 ]);
 
-const lifeDescriptions = [
+const lifeStages = [
 	'',
-	'The model predicts abiogenesis.',
-	'The model predicts microbial life.',
-	'The model predicts multicellular life.',
-	'The model predicts complex life.',
-	'The model predicts a civilization.'
+	'abiogenesis',
+	'microbial life',
+	'multicellular life',
+	'complex life',
+	'a civilization'
 ];
+
+const lifeOrigins = new Map([
+	[T.lifeHabitats.SubglacialOcean, 'in an ocean beneath the ice'],
+	[T.lifeHabitats.WarmSideWater, 'in liquid water on the warmer side'],
+	[T.lifeHabitats.SurfaceWater, 'in surface water'],
+	[T.lifeHabitats.SurfaceAmmoniaWater, 'in a surface ocean of ammonia and water'],
+	[T.lifeHabitats.SurfaceMethane, 'in a surface methane ocean']
+]);
 
 function describeOrbit(body) {
 	const host = body.parentBody;
@@ -41,12 +50,36 @@ function describeOrbit(body) {
 	return body.isTidallyLocked ? ` tidally locked to ${host.name}` : ` orbiting ${host.name}`;
 }
 
-function countPlanetaryBodies(body) {
-	return (body.bodies ?? []).reduce((count, child) => {
-		if (child instanceof T.BinaryPlanet)
-			return count + Number(child.primary instanceof T.Planet) + Number(child.secondary instanceof T.Planet);
-		return count + Number(child instanceof T.Planet);
-	}, 0);
+function orbitingWorlds(body) {
+	return (body.bodies ?? [])
+		.flatMap(child => child instanceof T.BinaryPlanet ? [child.primary, child.secondary] : [child])
+		.filter(child => child instanceof T.Planet);
+}
+
+function getLifeStage(planet) {
+	if (planet.type === T.planetTypes.Terrestrial && Number.isInteger(planet.life))
+		return lifeStages[planet.life];
+}
+
+function describeLife(planet, worldLabel = '') {
+	const stage = getLifeStage(planet);
+	if (!stage) return '';
+	const location = worldLabel ? ` on ${worldLabel} ${planet.name}` : '';
+	const statement = `The model predicts ${stage}${location}`;
+	const origin = lifeOrigins.get(planet.lifeOriginHabitat);
+	if (!origin) return `${statement}.`;
+	if (planet.life === 1) return `${statement} ${origin}.`;
+	if (planet.life === 2) return `The model predicts that microbial life${location} first arose ${origin}.`;
+	return `${statement}. Life first arose ${origin}.`;
+}
+
+function highlightLivingWorld(worlds, worldLabel) {
+	let highlight;
+	for (const world of worlds) {
+		if (!world.name || world.life < 2 || !getLifeStage(world)) continue;
+		if (!highlight || world.life > highlight.life) highlight = world;
+	}
+	return highlight ? describeLife(highlight, worldLabel) : '';
 }
 
 function describeSurface(planet, eyeball) {
@@ -72,8 +105,7 @@ function describeSurface(planet, eyeball) {
 	return liquid ? `Its surface has ${liquid}.` : '';
 }
 
-function describeSatellites(planet) {
-	const moons = countPlanetaryBodies(planet);
+function describeSatellites(planet, moons) {
 	const ringed = planet.rings?.length > 0;
 	if (!ringed && moons === 0) return '';
 	const satellites = moons === 1 ? 'one moon' : `${moons} moons`;
@@ -98,25 +130,24 @@ function describePlanet(planet) {
 	let label = moon ? 'moon' : planetLabels.get(planet.type) ?? 'planet';
 	if (!moon && terrestrial && core && core.rock > core.ice && core.rock > core.iron)
 		label = 'rocky planet';
-	// Older saves can have different classification text. Only reuse the known temperature labels.
-	const temperature = /^(super-cold|cold|temperate|super-hot|hot)\b/i.exec(planet.classification)?.[0].toLowerCase();
-	const kind = temperature ? `${temperature} ${label}` : label;
+	const kelvin = planet.temperature?.as?.(T.units.Temp.K);
+	const kind = Number.isFinite(kelvin) && kelvin > 0
+		? `${getPlanetTemperatureCategory(kelvin).label} ${label}`
+		: label;
 	const article = /^[aeiou]/i.test(kind) ? 'An' : 'A';
 	const intro = `${article} ${kind}${describeOrbit(planet)}.`;
 
 	const eyeball = terrestrial && typeof planet.ocean === 'string' ? getEyeballOcean(planet) : null;
-	let life = terrestrial && Number.isInteger(planet.life) ? lifeDescriptions[planet.life] : '';
-	if (life && planet.life === 2 && planet.ocean === 'Water (frozen)' &&
-		(planet.isTidallyLocked === false || moon))
-		life = 'The model predicts microbial life in an ocean beneath the ice.';
+	const moons = orbitingWorlds(planet);
 
 	return [
 		intro,
-		life,
 		terrestrial && describeSurface(planet, eyeball),
-		describeSatellites(planet),
-		terrestrial && describeAtmosphere(planet)
-	].filter(Boolean).slice(0, 3).join(' ');
+		describeLife(planet),
+		terrestrial && describeAtmosphere(planet),
+		describeSatellites(planet, moons.length),
+		highlightLivingWorld(moons, 'its moon')
+	].filter(Boolean).join(' ');
 }
 
 /** Builds a short description from the current body data, independent of the scene and DOM. */
@@ -127,7 +158,7 @@ export default function describeBody(body) {
 		const spectralClass = /^[OBAFGKM]\dV?$/i.test(body.type) ? `${body.type.replace(/V$/i, '')}V` : '';
 		const label = spectralClass ? `${spectralClass} main-sequence star` : 'star';
 		const article = /^[AFMO]/i.test(spectralClass) ? 'An' : 'A';
-		const planets = countPlanetaryBodies(body);
+		const planets = orbitingWorlds(body).length;
 		const companions = planets === 1 ? ' One planet orbits it.' : planets > 1 ? ` ${planets} planets orbit it.` : '';
 		return `${article} ${label}${describeOrbit(body)}.${companions}`;
 	}
@@ -136,10 +167,20 @@ export default function describeBody(body) {
 		const stellar = body instanceof T.BinaryStar;
 		const label = stellar ? 'binary star system' : 'binary planet system';
 		const pair = body.primary?.name && body.secondary?.name ? ` made up of ${body.primary.name} and ${body.secondary.name}` : '';
-		const orbiters = countPlanetaryBodies(body);
+		const worlds = orbitingWorlds(body);
 		const noun = stellar ? 'planet' : 'moon';
-		const shared = orbiters === 1 ? ` One ${noun} orbits the pair.` : orbiters > 1 ? ` ${orbiters} ${noun}s orbit the pair.` : '';
-		return `A ${label}${pair}.${shared}`;
+		let shared = '';
+		if (worlds.length === 1) {
+			const name = worlds[0].name ? `, ${worlds[0].name},` : '';
+			shared = `One ${noun}${name} orbits the pair.`;
+		} else if (worlds.length > 1) {
+			shared = `${worlds.length} ${noun}s orbit the pair.`;
+		}
+		return [
+			`A ${label}${pair}.`,
+			shared,
+			highlightLivingWorld(worlds, stellar ? 'the circumbinary planet' : 'the circumbinary moon')
+		].filter(Boolean).join(' ');
 	}
 
 	return '';
