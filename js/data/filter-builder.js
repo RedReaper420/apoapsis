@@ -7,12 +7,12 @@ export const defaultBuilderAttempts = 1000;
 export const maxBuilderAttempts = 100000;
 
 export const builderTargets = new Map([
-	['planet', { label: 'Planet', matches: body => body instanceof T.Planet &&
+	['planet', { label: 'Planet', canHaveMoons: true, matches: body => body instanceof T.Planet &&
 		(body.parentBody instanceof T.Star || body.parentBody instanceof T.BinaryStar) }],
 	['moon', { label: 'Moon', matches: isMoon }],
-	['binaryComponent', { label: 'Binary planet component', matches: body =>
+	['binaryComponent', { label: 'Binary planet component', canHaveMoons: true, matches: body =>
 		body instanceof T.Planet && getBinaryCompanion(body) !== null }],
-	['world', { label: 'Any planetary body', matches: body => body instanceof T.Planet }],
+	['world', { label: 'Any planetary body', canHaveMoons: true, matches: body => body instanceof T.Planet }],
 	['star', { label: 'Star', matches: body => body instanceof T.Star }],
 ]);
 
@@ -69,23 +69,12 @@ export function getBuilderOperators(field) {
 	return field.operators.map(operator => [operator, comparisons.get(operator).label]);
 }
 
-export function compileBuilderFilter(config) {
-	if (config?.version !== builderFilterVersion)
-		throw new Error('Unsupported filter version.');
-	const { enabled, target, systemType, attempts, conditions } = config;
-	const bodyType = builderTargets.get(target);
-	if (typeof enabled !== 'boolean' || !bodyType || !Array.isArray(conditions))
-		throw new Error('Invalid filter settings.');
-	if (systemType !== '' && !Object.values(T.systemTypes).includes(systemType))
-		throw new Error('Choose a system type.');
-	if (!Number.isInteger(attempts) || attempts < minBuilderAttempts || attempts > maxBuilderAttempts)
-		throw new Error(`Choose an attempt limit from ${minBuilderAttempts} to ${maxBuilderAttempts}.`);
-
+function compileConditions(target, conditions, label) {
 	const availableFields = getBuilderFields(target);
 	const checks = conditions.map((condition, index) => {
 		const { field, operator, value, max, unit } = condition ?? {};
 		const property = availableFields.get(field);
-		const row = `Condition ${index + 1}`;
+		const row = `${label} ${index + 1}`;
 		if (!property?.operators.includes(operator))
 			throw new Error(`${row} needs a supported field and comparison.`);
 		if (property.units) {
@@ -103,9 +92,33 @@ export function compileBuilderFilter(config) {
 			return actual !== undefined && test(actual, value, max);
 		};
 	});
+	return body => checks.every(check => check(body));
+}
+
+export function compileBuilderFilter(config) {
+	if (config?.version !== builderFilterVersion)
+		throw new Error('Unsupported filter version.');
+	const { enabled, target, systemType, attempts, conditions, moonConditions } = config;
+	const bodyType = builderTargets.get(target);
+	if (typeof enabled !== 'boolean' || !bodyType || !Array.isArray(conditions))
+		throw new Error('Invalid filter settings.');
+	if (systemType !== '' && !Object.values(T.systemTypes).includes(systemType))
+		throw new Error('Choose a system type.');
+	if (!Number.isInteger(attempts) || attempts < minBuilderAttempts || attempts > maxBuilderAttempts)
+		throw new Error(`Choose an attempt limit from ${minBuilderAttempts} to ${maxBuilderAttempts}.`);
+
+	const matchesConditions = compileConditions(target, conditions, 'Condition');
+	let matchesMoon;
+	if (moonConditions !== undefined) {
+		if (!bodyType.canHaveMoons || !Array.isArray(moonConditions))
+			throw new Error('Invalid moon filter for the selected body type.');
+		matchesMoon = compileConditions('moon', moonConditions, 'Moon condition');
+	}
 
 	function findBody(body) {
-		if (bodyType.matches(body) && checks.every(check => check(body))) return body;
+		if (bodyType.matches(body) && matchesConditions(body) &&
+			(!matchesMoon || body.bodies.some(moon => moon.parentBody === body && isMoon(moon) && matchesMoon(moon))))
+			return body;
 		if (body instanceof T.Binary) {
 			const match = findBody(body.primary) ?? findBody(body.secondary);
 			if (match) return match;

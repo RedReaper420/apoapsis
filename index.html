@@ -203,6 +203,18 @@
 						<span id="filter-target-message" role="status"></span>
 					</fieldset>
 
+					<div id="filter-moon" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-has-moon" type="checkbox" aria-controls="filter-moon-conditions">
+							Has a moon
+						</label>
+						<fieldset class="filter-conditions" id="filter-moon-conditions" hidden>
+							<legend>All conditions on the same moon</legend>
+							<div id="filter-moon-condition-list"></div>
+							<button id="filter-add-moon-condition" type="button">Add moon condition</button>
+						</fieldset>
+					</div>
+
 					<div class="filter-result" id="filter-result" hidden>
 						<output id="filter-result-seed" aria-label="Result seed"></output>
 						<button type="button" name="copyFilterSeed">Copy result seed</button>

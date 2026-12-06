@@ -13,12 +13,22 @@ const attemptCount = document.getElementById('filter-attempt-count');
 const attemptTrack = attemptSlider.previousElementSibling;
 const minAttemptPosition = Math.log10(minBuilderAttempts);
 const maxAttemptPosition = Math.log10(maxBuilderAttempts);
-const conditions = document.getElementById('filter-condition-list');
-const addButton = document.getElementById('filter-add-condition');
 const targetMessage = document.getElementById('filter-target-message');
+const moonFilter = document.getElementById('filter-moon');
+const hasMoon = document.getElementById('filter-has-moon');
+const moonFields = document.getElementById('filter-moon-conditions');
 const result = document.getElementById('filter-result');
 const resultSeed = document.getElementById('filter-result-seed');
-const rows = new Map();
+const bodyEditor = createConditionEditor(
+	document.getElementById('filter-condition-list'),
+	document.getElementById('filter-add-condition'),
+	() => target.value,
+);
+const moonEditor = createConditionEditor(
+	document.getElementById('filter-moon-condition-list'),
+	document.getElementById('filter-add-moon-condition'),
+	() => 'moon',
+);
 
 function setOptions(select, options, selected = options[0][0]) {
 	select.replaceChildren(...options.map(([value, label]) => new Option(label, String(value))));
@@ -41,8 +51,8 @@ function makeNumberInput(label, value) {
 	return input;
 }
 
-function addCondition(initial = {}) {
-	const fields = getBuilderFields(target.value);
+function createConditionRow(bodyTarget, initial = {}) {
+	const fields = getBuilderFields(bodyTarget);
 	const row = document.createElement('div');
 	row.className = 'filter-condition';
 	const field = makeSelect('Field');
@@ -55,6 +65,7 @@ function addCondition(initial = {}) {
 	remove.setAttribute('aria-label', 'Remove condition');
 	row.append(field, operator, inputs, remove);
 	setOptions(field, [...fields].map(([id, property]) => [id, property.label]), initial.field);
+	let read;
 
 	function setFieldValues(values = {}) {
 		const property = fields.get(field.value);
@@ -65,7 +76,7 @@ function addCondition(initial = {}) {
 			const choice = makeSelect('Value');
 			setOptions(choice, property.choices, values.value);
 			inputs.append(choice);
-			rows.set(row, () => ({ field: field.value, operator: operator.value, value: property.choices[choice.selectedIndex][0] }));
+			read = () => ({ field: field.value, operator: operator.value, value: property.choices[choice.selectedIndex][0] });
 			operator.onchange = null;
 			return;
 		}
@@ -73,7 +84,7 @@ function addCondition(initial = {}) {
 		const value = makeNumberInput('Value', values.value);
 		const max = makeNumberInput('Maximum', values.max);
 		const unit = makeSelect('Unit');
-		const defaultUnit = target.value === 'star' ? property.starUnit : property.units[0];
+		const defaultUnit = bodyTarget === 'star' ? property.starUnit : property.units[0];
 		setOptions(unit, property.units.map(id => [id, unitNames.get(id)]), values.unit ?? defaultUnit);
 		inputs.append(value, max, unit);
 		operator.onchange = () => {
@@ -82,32 +93,47 @@ function addCondition(initial = {}) {
 			value.setAttribute('aria-label', value.placeholder);
 		};
 		operator.onchange();
-		rows.set(row, () => ({
+		read = () => ({
 			field: field.value, operator: operator.value, unit: unit.value, value: value.valueAsNumber,
 			...(max.hidden ? {} : { max: max.valueAsNumber }),
-		}));
+		});
 	}
 
 	field.addEventListener('change', () => setFieldValues());
-	remove.addEventListener('click', () => {
-		const next = row.nextElementSibling?.firstElementChild ?? row.previousElementSibling?.firstElementChild ?? addButton;
-		rows.delete(row);
-		row.remove();
-		next.focus();
-	});
 	setFieldValues(initial);
-	conditions.append(row);
-	return field;
+	return { row, field, remove, read: () => read() };
 }
 
-function readConditions() {
-	return [...rows.values()].map(read => read());
+function createConditionEditor(list, addButton, getTarget) {
+	const rows = new Map();
+
+	function add(initial) {
+		const { row, field, remove, read } = createConditionRow(getTarget(), initial);
+		remove.addEventListener('click', () => {
+			const next = row.nextElementSibling?.firstElementChild ?? row.previousElementSibling?.firstElementChild ?? addButton;
+			rows.delete(row);
+			row.remove();
+			next.focus();
+		});
+		rows.set(row, read);
+		list.append(row);
+		return field;
+	}
+
+	addButton.addEventListener('click', () => add().focus());
+	return {
+		read: () => [...rows.values()].map(read => read()),
+		replace(values) {
+			rows.clear();
+			list.replaceChildren();
+			values.forEach(add);
+		},
+	};
 }
 
-function setConditions(values) {
-	rows.clear();
-	conditions.replaceChildren();
-	values.forEach(addCondition);
+function updateMoonFilter() {
+	moonFilter.hidden = !builderTargets.get(target.value).canHaveMoons;
+	moonFields.hidden = !hasMoon.checked;
 }
 
 function updateMode() {
@@ -134,7 +160,8 @@ export function readBuilderFilter() {
 	return {
 		version: builderFilterVersion, enabled: enabled.checked,
 		target: target.value, systemType: systemType.value, attempts: readAttemptLimit(),
-		conditions: readConditions(),
+		conditions: bodyEditor.read(),
+		...(hasMoon.checked && !moonFilter.hidden ? { moonConditions: moonEditor.read() } : {}),
 	};
 }
 
@@ -150,7 +177,10 @@ export function loadBuilderFilter(config) {
 	systemType.value = config.systemType;
 	attemptSlider.valueAsNumber = Math.log10(config.attempts);
 	updateAttemptLimit();
-	setConditions(config.conditions);
+	bodyEditor.replace(config.conditions);
+	hasMoon.checked = config.moonConditions !== undefined;
+	moonEditor.replace(config.moonConditions ?? []);
+	updateMoonFilter();
 	targetMessage.textContent = '';
 	updateMode();
 }
@@ -170,12 +200,14 @@ attemptSlider.setAttribute('aria-valuemax', maxBuilderAttempts);
 attemptSlider.addEventListener('input', updateAttemptLimit);
 updateAttemptLimit();
 target.addEventListener('change', () => {
-	const previous = readConditions();
+	const previous = bodyEditor.read();
 	const fields = getBuilderFields(target.value);
 	const available = previous.filter(condition => fields.has(condition.field));
-	setConditions(available);
+	bodyEditor.replace(available);
 	targetMessage.textContent = available.length === previous.length ? '' : 'Removed conditions that only apply to planetary bodies.';
+	updateMoonFilter();
 });
-addButton.addEventListener('click', () => addCondition().focus());
+hasMoon.addEventListener('change', updateMoonFilter);
 mode.addEventListener('change', updateMode);
+updateMoonFilter();
 updateMode();

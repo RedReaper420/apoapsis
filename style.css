@@ -891,6 +891,13 @@ textarea {
 	border-radius: var(--corner-radius);
 }
 
+.filter-relation-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+	margin-bottom: 0.75em;
+}
+
 .filter-condition {
 	display: grid;
 	grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.8fr) auto;
