@@ -83,10 +83,14 @@ function createConditionRow(bodyTarget, initial = {}) {
 
 		const value = makeNumberInput('Value', values.value);
 		const max = makeNumberInput('Maximum', values.max);
-		const unit = makeSelect('Unit');
-		const defaultUnit = bodyTarget === 'star' ? property.starUnit : property.units[0];
-		setOptions(unit, property.units.map(id => [id, unitNames.get(id)]), values.unit ?? defaultUnit);
-		inputs.append(value, max, unit);
+		inputs.append(value, max);
+		let unit;
+		if (property.units) {
+			unit = makeSelect('Unit');
+			const defaultUnit = (bodyTarget === 'star' ? property.starUnit : undefined) ?? property.units[0];
+			setOptions(unit, property.units.map(id => [id, unitNames.get(id)]), values.unit ?? defaultUnit);
+			inputs.append(unit);
+		}
 		operator.onchange = () => {
 			max.hidden = operator.value !== 'between';
 			value.placeholder = max.hidden ? 'Value' : 'Minimum';
@@ -94,7 +98,8 @@ function createConditionRow(bodyTarget, initial = {}) {
 		};
 		operator.onchange();
 		read = () => ({
-			field: field.value, operator: operator.value, unit: unit.value, value: value.valueAsNumber,
+			field: field.value, operator: operator.value, value: value.valueAsNumber,
+			...(unit ? { unit: unit.value } : {}),
 			...(max.hidden ? {} : { max: max.valueAsNumber }),
 		});
 	}

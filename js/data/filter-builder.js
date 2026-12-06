@@ -18,15 +18,17 @@ export const builderTargets = new Map([
 
 const comparisons = new Map([
 	['eq', { label: 'Is', test: (actual, value) => actual === value }],
+	['neq', { label: 'Is not', test: (actual, value) => actual !== value }],
 	['gte', { label: '≥', test: (actual, value) => actual >= value }],
 	['lte', { label: '≤', test: (actual, value) => actual <= value }],
 	['between', { label: 'Between', test: (actual, value, max) => actual >= value && actual <= max }],
 ]);
 const numericOperators = ['gte', 'lte', 'between'];
+const yesNo = [[true, 'Yes'], [false, 'No']];
 
 const fields = [
 	{
-		id: 'type', label: 'Planet type', planetary: true, operators: ['eq'],
+		id: 'type', label: 'Planet type', planetary: true, operators: ['eq', 'neq'],
 		choices: Object.values(T.planetTypes).map(type => [type, type]),
 		read: body => body.type,
 	},
@@ -49,8 +51,27 @@ const fields = [
 		read: (body, unit) => body.temperature.as(unit),
 	},
 	{
+		id: 'surfacePressure', label: 'Surface pressure (terrestrial)', planetary: true, operators: numericOperators,
+		units: [T.units.Press.bar, T.units.Press.atm, T.units.Press.Pa],
+		read: (body, unit) => body.type === T.planetTypes.Terrestrial ? body.atmosphere?.pressure?.as(unit) : undefined,
+	},
+	{
+		id: 'surfaceGravity', label: 'Surface gravity', planetary: true, operators: numericOperators,
+		units: [T.units.Acc.g, T.units.Acc.m_s2],
+		read: (body, unit) => body.g?.as(unit),
+	},
+	{
+		id: 'eccentricity', label: 'Orbital eccentricity', operators: numericOperators,
+		read: body => body.parentBody ? body.orbit.e : undefined,
+	},
+	{
+		id: 'retrograde', label: 'Retrograde orbit', planetary: true, operators: ['eq'],
+		choices: yesNo,
+		read: body => Boolean(body.genData?.retrograde),
+	},
+	{
 		id: 'rings', label: 'Has rings', planetary: true, operators: ['eq'],
-		choices: [[true, 'Yes'], [false, 'No']],
+		choices: yesNo,
 		read: body => body.rings.length > 0,
 	},
 	{
@@ -77,13 +98,18 @@ function compileConditions(target, conditions, label) {
 		const row = `${label} ${index + 1}`;
 		if (!property?.operators.includes(operator))
 			throw new Error(`${row} needs a supported field and comparison.`);
-		if (property.units) {
-			if (!property.units.includes(unit) || !Number.isFinite(value))
-				throw new Error(`${row} needs a number and a unit.`);
+		if (property.choices) {
+			if (!property.choices.some(([choice]) => choice === value))
+				throw new Error(`${row} needs a value.`);
+		} else {
+			if (property.units && !property.units.includes(unit))
+				throw new Error(`${row} needs a supported unit.`);
+			if (!property.units && unit !== undefined)
+				throw new Error(`${row} takes a number without a unit.`);
+			if (!Number.isFinite(value))
+				throw new Error(`${row} needs a number.`);
 			if (operator === 'between' && (!Number.isFinite(max) || max < value))
 				throw new Error(`${row} needs a maximum at least as large as its minimum.`);
-		} else if (!property.choices.some(([choice]) => choice === value)) {
-			throw new Error(`${row} needs a value.`);
 		}
 
 		const { test } = comparisons.get(operator);
