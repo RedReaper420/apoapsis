@@ -1,4 +1,4 @@
-import * as T from '../../data/types.js';
+import * as T from './types.js';
 
 export function getBinaryCompanion(body) {
 	const host = body.parentBody;

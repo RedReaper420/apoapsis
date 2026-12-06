@@ -172,37 +172,76 @@
 
 				<hr style="opacity: 50%;">
 
-				<p style="text-align: justify;"><b>⚠️ Security Warning:</b> Executing untrusted JavaScript can compromise your browser and data. Never paste code from sources you do not explicitly trust.</p>
-				
-				<p>
-					<select id="script-select">
-						<button><selectedcontent></selectedcontent></button>
-
-						<option value="">
-							<span class="script-icon">⚙️</span>
-							<span class="script-name">Select a script</span>
-						</option>
-
-						<div id="select-options"></div>
+				<div class="filter-settings">
+					<label for="filter-mode">Filter mode</label>
+					<select id="filter-mode">
+						<option value="builder">Builder</option>
+						<option value="script">Script</option>
 					</select>
-				</p>
-
-				<label for="predicate">Predicate:</label>
-				<div class="setting-container">
-					<textarea name="predicate" id="predicate" placeholder="if ((body.genData.moonType === T.moonTypes.Binary) && (body.mass.as(T.units.Mass.M_Earth) > 0.5)) { finish(); }"></textarea>
 				</div>
-				
-				<details open><summary>Pre-generation script:</summary>
-					<div class="setting-container">
-						<textarea name="pregen" id="pregen" placeholder="attemptsLimit = 100;"></textarea>
-					</div>
-				</details>
 
-				<details open><summary>Post-generation script:</summary>
-					<div class="setting-container">
-						<textarea name="postgen" id="postgen" placeholder="console.log(this.system);"></textarea>
+				<div id="filter-builder">
+					<div class="filter-settings">
+						<label for="filter-target">Find at least one</label>
+						<select id="filter-target"></select>
+						<label for="filter-system-type">System type</label>
+						<select id="filter-system-type"></select>
+						<label for="filter-attempts">Attempt limit</label>
+						<div class="filter-attempts-control">
+							<div class="setting-slider">
+								<div class="setting-slider-track"></div>
+								<input id="filter-attempts" type="range" step="any">
+							</div>
+							<output id="filter-attempt-count" for="filter-attempts" aria-live="off"></output>
+						</div>
 					</div>
-				</details>
+
+					<fieldset class="filter-conditions">
+						<legend>All conditions on the same body</legend>
+						<div id="filter-condition-list"></div>
+						<button id="filter-add-condition" type="button">Add condition</button>
+						<span id="filter-target-message" role="status"></span>
+					</fieldset>
+
+					<div class="filter-result" id="filter-result" hidden>
+						<output id="filter-result-seed" aria-label="Result seed"></output>
+						<button type="button" name="copyFilterSeed">Copy result seed</button>
+					</div>
+				</div>
+
+				<div id="filter-script" hidden>
+					<p style="text-align: justify;"><b>⚠️ Security Warning:</b> Executing untrusted JavaScript can compromise your browser and data. Never paste code from sources you do not explicitly trust.</p>
+
+					<p>
+						<select id="script-select">
+							<button><selectedcontent></selectedcontent></button>
+
+							<option value="">
+								<span class="script-icon">⚙️</span>
+								<span class="script-name">Select a script</span>
+							</option>
+
+							<div id="select-options"></div>
+						</select>
+					</p>
+
+					<label for="predicate">Predicate:</label>
+					<div class="setting-container">
+						<textarea name="predicate" id="predicate" placeholder="if ((body.genData.moonType === T.moonTypes.Binary) && (body.mass.as(T.units.Mass.M_Earth) > 0.5)) { finish(); }"></textarea>
+					</div>
+
+					<details open><summary>Pre-generation script:</summary>
+						<div class="setting-container">
+							<textarea name="pregen" id="pregen" placeholder="attemptsLimit = 100;"></textarea>
+						</div>
+					</details>
+
+					<details open><summary>Post-generation script:</summary>
+						<div class="setting-container">
+							<textarea name="postgen" id="postgen" placeholder="console.log(this.system);"></textarea>
+						</div>
+					</details>
+				</div>
 			</div>
 
 			<div class="tabContent" id="tab_Stars"></div>

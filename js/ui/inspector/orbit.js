@@ -1,7 +1,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 import { calculateOrbitalPeriod } from "../../generators/planet-gen.js";
-import { getBinaryCompanion, isMoon } from "./body-role.js";
+import { getBinaryCompanion, isMoon } from "../../data/body-role.js";
 
 const distanceUnits = [T.units.Dist.m, T.units.Dist.km, T.units.Dist.AU, T.units.Dist.ly];
 const periodUnits = [T.units.Time.s, T.units.Time.h, T.units.Time.d, T.units.Time.y];

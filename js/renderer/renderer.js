@@ -159,7 +159,11 @@ class Renderer {
 		this.warpDisplay = document.getElementById('warpDisplay');
 		this.warpSlider.addEventListener('input', (e) => { this.updateWarpSpeed(e); });
 
-		eventBus.on(events.Generator.Generation.Completed, (cb) => { this.generateSystem(cb.data); });
+		eventBus.on(events.Generator.Generation.Completed, ({ data, matchedBody }) => {
+			if (!data) return;
+			this.generateSystem(data);
+			if (matchedBody) this.focusOnBody(matchedBody, true);
+		});
 
 		this.updateWarpSpeed();
 		requestAnimationFrame((timestamp) => this.loop(timestamp));

@@ -1,0 +1,181 @@
+import { systemTypes, unitNames } from '../data/types.js';
+import {
+	builderFilterVersion, builderTargets, minBuilderAttempts, defaultBuilderAttempts, maxBuilderAttempts,
+	getBuilderFields, getBuilderOperators, compileBuilderFilter,
+} from '../data/filter-builder.js';
+
+const enabled = document.getElementById('enable_filter');
+const mode = document.getElementById('filter-mode');
+const target = document.getElementById('filter-target');
+const systemType = document.getElementById('filter-system-type');
+const attemptSlider = document.getElementById('filter-attempts');
+const attemptCount = document.getElementById('filter-attempt-count');
+const attemptTrack = attemptSlider.previousElementSibling;
+const minAttemptPosition = Math.log10(minBuilderAttempts);
+const maxAttemptPosition = Math.log10(maxBuilderAttempts);
+const conditions = document.getElementById('filter-condition-list');
+const addButton = document.getElementById('filter-add-condition');
+const targetMessage = document.getElementById('filter-target-message');
+const result = document.getElementById('filter-result');
+const resultSeed = document.getElementById('filter-result-seed');
+const rows = new Map();
+
+function setOptions(select, options, selected = options[0][0]) {
+	select.replaceChildren(...options.map(([value, label]) => new Option(label, String(value))));
+	select.value = String(selected);
+}
+
+function makeSelect(label) {
+	const select = document.createElement('select');
+	select.setAttribute('aria-label', label);
+	return select;
+}
+
+function makeNumberInput(label, value) {
+	const input = document.createElement('input');
+	input.type = 'number';
+	input.step = '0.1';
+	input.setAttribute('aria-label', label);
+	input.placeholder = label;
+	if (Number.isFinite(value)) input.valueAsNumber = value;
+	return input;
+}
+
+function addCondition(initial = {}) {
+	const fields = getBuilderFields(target.value);
+	const row = document.createElement('div');
+	row.className = 'filter-condition';
+	const field = makeSelect('Field');
+	const operator = makeSelect('Comparison');
+	const inputs = document.createElement('div');
+	inputs.className = 'filter-condition-inputs';
+	const remove = document.createElement('button');
+	remove.type = 'button';
+	remove.textContent = 'Remove';
+	remove.setAttribute('aria-label', 'Remove condition');
+	row.append(field, operator, inputs, remove);
+	setOptions(field, [...fields].map(([id, property]) => [id, property.label]), initial.field);
+
+	function setFieldValues(values = {}) {
+		const property = fields.get(field.value);
+		setOptions(operator, getBuilderOperators(property), values.operator);
+		inputs.replaceChildren();
+
+		if (property.choices) {
+			const choice = makeSelect('Value');
+			setOptions(choice, property.choices, values.value);
+			inputs.append(choice);
+			rows.set(row, () => ({ field: field.value, operator: operator.value, value: property.choices[choice.selectedIndex][0] }));
+			operator.onchange = null;
+			return;
+		}
+
+		const value = makeNumberInput('Value', values.value);
+		const max = makeNumberInput('Maximum', values.max);
+		const unit = makeSelect('Unit');
+		const defaultUnit = target.value === 'star' ? property.starUnit : property.units[0];
+		setOptions(unit, property.units.map(id => [id, unitNames.get(id)]), values.unit ?? defaultUnit);
+		inputs.append(value, max, unit);
+		operator.onchange = () => {
+			max.hidden = operator.value !== 'between';
+			value.placeholder = max.hidden ? 'Value' : 'Minimum';
+			value.setAttribute('aria-label', value.placeholder);
+		};
+		operator.onchange();
+		rows.set(row, () => ({
+			field: field.value, operator: operator.value, unit: unit.value, value: value.valueAsNumber,
+			...(max.hidden ? {} : { max: max.valueAsNumber }),
+		}));
+	}
+
+	field.addEventListener('change', () => setFieldValues());
+	remove.addEventListener('click', () => {
+		const next = row.nextElementSibling?.firstElementChild ?? row.previousElementSibling?.firstElementChild ?? addButton;
+		rows.delete(row);
+		row.remove();
+		next.focus();
+	});
+	setFieldValues(initial);
+	conditions.append(row);
+	return field;
+}
+
+function readConditions() {
+	return [...rows.values()].map(read => read());
+}
+
+function setConditions(values) {
+	rows.clear();
+	conditions.replaceChildren();
+	values.forEach(addCondition);
+}
+
+function updateMode() {
+	const useBuilder = mode.value === 'builder';
+	document.getElementById('filter-builder').hidden = !useBuilder;
+	document.getElementById('filter-script').hidden = useBuilder;
+}
+
+function readAttemptLimit() {
+	return Math.round(10 ** attemptSlider.valueAsNumber);
+}
+
+function updateAttemptLimit() {
+	const limit = readAttemptLimit();
+	attemptCount.value = limit.toLocaleString();
+	attemptSlider.setAttribute('aria-valuenow', limit);
+	attemptSlider.setAttribute('aria-valuetext', `${attemptCount.value} attempts`);
+	const fraction = (attemptSlider.valueAsNumber - minAttemptPosition) / (maxAttemptPosition - minAttemptPosition);
+	attemptTrack.style.setProperty('--end', `${100 * fraction}%`);
+}
+
+export function readBuilderFilter() {
+	if (mode.value !== 'builder') return undefined;
+	return {
+		version: builderFilterVersion, enabled: enabled.checked,
+		target: target.value, systemType: systemType.value, attempts: readAttemptLimit(),
+		conditions: readConditions(),
+	};
+}
+
+export function loadBuilderFilter(config) {
+	if (config === undefined) return;
+	// Older settings accepted any positive attempt limit below the new minimum.
+	if (Number.isInteger(config?.attempts) && config.attempts > 0 && config.attempts < minBuilderAttempts)
+		config = { ...config, attempts: minBuilderAttempts };
+	compileBuilderFilter(config);
+	mode.value = 'builder';
+	enabled.checked = config.enabled;
+	target.value = config.target;
+	systemType.value = config.systemType;
+	attemptSlider.valueAsNumber = Math.log10(config.attempts);
+	updateAttemptLimit();
+	setConditions(config.conditions);
+	targetMessage.textContent = '';
+	updateMode();
+}
+
+export function updateBuilderResult(seed = '') {
+	resultSeed.value = seed;
+	result.hidden = !seed;
+}
+
+setOptions(target, [...builderTargets].map(([id, entry]) => [id, entry.label]));
+setOptions(systemType, [['', 'Any'], ...Object.values(systemTypes).map(type => [type, type])]);
+attemptSlider.min = minAttemptPosition;
+attemptSlider.max = maxAttemptPosition;
+attemptSlider.valueAsNumber = Math.log10(defaultBuilderAttempts);
+attemptSlider.setAttribute('aria-valuemin', minBuilderAttempts);
+attemptSlider.setAttribute('aria-valuemax', maxBuilderAttempts);
+attemptSlider.addEventListener('input', updateAttemptLimit);
+updateAttemptLimit();
+target.addEventListener('change', () => {
+	const previous = readConditions();
+	const fields = getBuilderFields(target.value);
+	const available = previous.filter(condition => fields.has(condition.field));
+	setConditions(available);
+	targetMessage.textContent = available.length === previous.length ? '' : 'Removed conditions that only apply to planetary bodies.';
+});
+addButton.addEventListener('click', () => addCondition().focus());
+mode.addEventListener('change', updateMode);
+updateMode();

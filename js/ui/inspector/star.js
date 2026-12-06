@@ -2,7 +2,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
-import { getBodyRole } from "./body-role.js";
+import { getBodyRole } from "../../data/body-role.js";
 import generateOrbitSection from "./orbit.js";
 
 /**

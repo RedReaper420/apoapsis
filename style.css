@@ -862,6 +862,82 @@ textarea {
 	height: 15em;
 }
 
+.filter-settings {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 0.45em 0.8em;
+	max-width: 24em;
+	margin-block: 0.75em;
+}
+
+.filter-attempts-control {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 4.75em;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.filter-attempts-control output {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.filter-conditions {
+	min-width: 0;
+	padding: 0.5em 0.7em 0.7em;
+	margin: 0 0 0.75em;
+	border: 1px solid var(--col-main-dim);
+	border-radius: var(--corner-radius);
+}
+
+.filter-condition {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.8fr) auto;
+	align-items: center;
+	gap: 0.4em;
+	margin-bottom: 0.5em;
+}
+
+.filter-condition-inputs {
+	display: flex;
+	gap: 0.3em;
+	min-width: 0;
+}
+
+.filter-condition select {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.filter-condition-inputs > input[type="number"] {
+	flex: 1;
+	min-width: 0;
+	width: 0;
+	padding-inline: 0.2em;
+}
+
+.filter-result:not([hidden]) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5em;
+}
+
+.filter-result output {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 36rem) {
+	.filter-condition {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.filter-condition > button {
+		justify-self: start;
+	}
+}
+
 /*#endregion*/
 
 /* Settings tabs content */

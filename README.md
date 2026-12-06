@@ -75,7 +75,7 @@ npx serve .
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
 |Export HTML report|Click `📄` at the top to save the system schematic and body profiles in a standalone HTML file|
-|Activate generation filters|1. Open the settings (`⚙️`) <br> 2. Open the `Filter` tab <br> 3. Select, paste, or type a script in the text box(es) (⚠️ only paste code you trust) <br> 4. Click on `Enable filter`|
+|Search generated systems|Open Settings (`⚙️`) → `Filter`. In `Builder`, choose a body and add conditions for it, or use `Script` to select or enter a trusted JavaScript filter. Check `Enable filter` and click `Generate`.|
 
 ## Credits & License
 

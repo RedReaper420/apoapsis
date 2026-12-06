@@ -5,6 +5,8 @@ import events from "../data/events.js";
 import Toastify from '../dependencies/toastify-es.js';
 
 import { loadNumericSettings } from "./settings.js";
+import { loadBuilderFilter, readBuilderFilter, updateBuilderResult } from "./filter-builder.js";
+import { compileBuilderFilter } from "../data/filter-builder.js";
 import { saveDocument } from "./document.js";
 import "./script-selector.js";
 import { deserializeSystem, serializeSystem } from "../data/system-json.js";
@@ -58,6 +60,7 @@ function showSystemNotFoundToast() {
 }
 
 eventBus.on(events.Generator.Generation.Completed, (cb) => {
+	if (cb.data) updateBuilderResult(cb.matchedBody ? cb.data.settings.seed : '');
 	if (cb.status === 'found')
 		showSystemFoundToast();
 	else if (cb.status === 'not_found')
@@ -144,6 +147,7 @@ settingsLoader.addEventListener('change', async () => {
 	try {
 		const data = await settingsLoader.files[0].text();
 		const settings = JSON.parse(data);
+		loadBuilderFilter(settings.filter);
 
 		settingsOverlay.querySelectorAll('input[type="checkbox"][name]').forEach(input => {
 			const setting = input.name.replace('settings_', '');
@@ -286,7 +290,13 @@ function handleButtonClick(button) {
 		}
 
 		case 'copySeed': {
-			copySeed();
+			const seed = document.getElementById('gen_seed');
+			copySeed(seed.value || seed.placeholder);
+			break;
+		}
+
+		case 'copyFilterSeed': {
+			copySeed(document.getElementById('filter-result-seed').value);
 			break;
 		}
 
@@ -368,7 +378,14 @@ function saveSystem() {
 }
 
 function saveSettings() {
-	const data = JSON.stringify(window.apoapsis_generator.settings, null, '\t');
+	const filter = readBuilderFilter();
+	try {
+		if (filter) compileBuilderFilter(filter);
+	} catch (error) {
+		showErrorToast(error.message);
+		return;
+	}
+	const data = JSON.stringify({ ...window.apoapsis_generator.settings, filter }, null, '\t');
 	const blob = new Blob([data], { type: "application/json" });
 	
 	const timestamp = (new Date()).toISOString();
@@ -381,10 +398,7 @@ function saveSettings() {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function copySeed() {
-	const seed = document.getElementById('gen_seed');
-	const value = seed.value ? seed.value : seed.placeholder;
-
+function copySeed(value) {
 	if (navigator.clipboard && window.isSecureContext) {
 		navigator.clipboard.writeText(value);
 	}

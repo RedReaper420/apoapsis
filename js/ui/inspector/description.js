@@ -1,7 +1,7 @@
 import * as T from "../../data/types.js";
 import { getPlanetTemperatureCategory } from "../../generators/planet-gen.js";
 import { getEyeballOcean, getOceanSurfaceCoverage } from "../../generators/terrestrial/ocean.js";
-import { getBinaryCompanion, isMoon } from "./body-role.js";
+import { getBinaryCompanion, isMoon } from "../../data/body-role.js";
 
 const planetLabels = new Map([
 	[T.planetTypes.Terrestrial, 'terrestrial planet'],

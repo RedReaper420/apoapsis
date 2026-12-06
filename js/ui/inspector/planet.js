@@ -5,7 +5,7 @@ import * as utils from "../../utils/utils.js";
 import { getEyeballOcean, getOceanSurfaceCoverage } from "../../generators/terrestrial/ocean.js";
 import { getVegetationColor } from "../../generators/terrestrial/terrestrial.js";
 
-import { getBodyRole, isMoon } from "./body-role.js";
+import { getBodyRole, isMoon } from "../../data/body-role.js";
 import { getLifeOrigin } from "./description.js";
 import generateOrbitSection from "./orbit.js";
 

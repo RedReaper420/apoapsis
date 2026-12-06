@@ -8,6 +8,8 @@ import prng from "../utils/prng.js";
 import * as utils from "../utils/utils.js";
 import * as T from "../data/types.js";
 import consts from "../data/consts.js";
+import { compileBuilderFilter } from "../data/filter-builder.js";
+import { readBuilderFilter } from "../ui/filter-builder.js";
 
 import * as starSystemGen from "./star-system-gen.js";
 import * as planetSystemGen from "./planet-system-gen.js";
@@ -37,32 +39,36 @@ class SystemGenerator {
 	}
 
 	generate(seedOverride = undefined) {
+		this.system = this.#generateSystem(this.settings, seedOverride);
+	}
+
+	#generateSystem(settings, seedOverride) {
 		const generateSeed = () => { 
 			return !this.fallbackSeed 
 				? window.crypto.randomUUID() 
 				: utils.generateFallbackSeed();
 		}
 
-		this.settings.seed = seedOverride ?? (this.settings.seed_user ? this.settings.seed_user : generateSeed());
-		prng.seed(this.settings.seed);
-		this.system = new T.System(this.settings);
+		settings.seed = seedOverride ?? (settings.seed_user || generateSeed());
+		prng.seed(settings.seed);
+		const system = new T.System(settings);
 
 		/** @type {Array<T.Star|T.BinaryStar>} */
 		const stars = []; // Single stars and binary stars list
 
 		// Generating the primary single/binary star
-		starSystemGen.generateStarFormation(this.system, null, stars, 'star:primary');
+		starSystemGen.generateStarFormation(system, null, stars, 'star:primary');
 
 		// Generating the secondary single/binary star on a wide orbit
 		const hasWideBinary = prng.scope('star:wide-binary-decision', () =>
-			starSystemGen.decideStarBinary(this.settings.star_binary_chance)
+			starSystemGen.decideStarBinary(settings.star_binary_chance)
 		);
 		if (hasWideBinary)
-			starSystemGen.generateStarFormation(this.system, this.system.bodies[0], stars, 'star:secondary');
+			starSystemGen.generateStarFormation(system, system.bodies[0], stars, 'star:secondary');
 
 		// Planets generation around single stars and binaries
 		stars.forEach(star => {
-			planetSystemGen.generatePlanets(star, this.settings);
+			planetSystemGen.generatePlanets(star, settings);
 		});
 
 		// Making the star list correctly include binary components after generating planets
@@ -79,14 +85,14 @@ class SystemGenerator {
 			starsCount += star instanceof T.Star ? 1 : 0;
 		})
 		switch (starsCount) {
-			case 1: this.system.type = T.systemTypes.Single; break;
-			case 2: this.system.type = T.systemTypes.Binary; break;
-			case 3: this.system.type = T.systemTypes.Triple; break;
-			case 4: this.system.type = T.systemTypes.Quadruple; break;
+			case 1: system.type = T.systemTypes.Single; break;
+			case 2: system.type = T.systemTypes.Binary; break;
+			case 3: system.type = T.systemTypes.Triple; break;
+			case 4: system.type = T.systemTypes.Quadruple; break;
 		}
 
 		// Migration simulation
-		migrationSim.simulateMigration(this.settings, stars);
+		migrationSim.simulateMigration(settings, stars);
 
 		// Performing stage 2 generation for main planets and generating moons for them
 		stars.forEach(star => {
@@ -96,7 +102,7 @@ class SystemGenerator {
 					continue;
 
 				planetGen.planetGeneration_Stage2(body);
-				moonSystemGen.generateMoons(this.settings, body);
+				moonSystemGen.generateMoons(settings, body);
 			}
 		});
 
@@ -146,7 +152,7 @@ class SystemGenerator {
 			});
 			
 			if (body instanceof T.Planet) {
-				planetGen.planetGeneration_Stage3(this.settings, body);
+				planetGen.planetGeneration_Stage3(settings, body);
 				
 				if (body.genData.retrograde === true) {
 					body.orbit.i = (body.orbit.i + Math.PI) % (2 * Math.PI);
@@ -182,7 +188,7 @@ class SystemGenerator {
 				finishGeneration(child) 
 			});
 		};
-		this.system.bodies.forEach(body => { finishGeneration(body) });
+		system.bodies.forEach(body => { finishGeneration(body) });
 
 		const calculateOrbitalPeriodAndSpeed = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
 			if (body.parentBody !== null) {
@@ -200,7 +206,7 @@ class SystemGenerator {
 				calculateOrbitalPeriodAndSpeed(child) 
 			});
 		}
-		this.system.bodies.forEach(body => { calculateOrbitalPeriodAndSpeed(body) });
+		system.bodies.forEach(body => { calculateOrbitalPeriodAndSpeed(body) });
 
 		const calculateSynodicDaysAndMinMaxTemps = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
 			if (!(body instanceof T.Binary)) {
@@ -218,7 +224,7 @@ class SystemGenerator {
 				calculateSynodicDaysAndMinMaxTemps(child) 
 			});
 		}
-		this.system.bodies.forEach(body => { calculateSynodicDaysAndMinMaxTemps(body) });
+		system.bodies.forEach(body => { calculateSynodicDaysAndMinMaxTemps(body) });
 
 		// Assigning 3D orbital orientation (inclination & longitude of ascending node)
 		// after all physical generation passes so seed determinism of physical properties is preserved.
@@ -300,7 +306,8 @@ class SystemGenerator {
 				assign3DOrbitalElements(child);
 			});
 		};
-		this.system.bodies.forEach(body => { assign3DOrbitalElements(body) });
+		system.bodies.forEach(body => { assign3DOrbitalElements(body) });
+		return system;
 	}
 
 	async startGeneration() {
@@ -319,14 +326,18 @@ class SystemGenerator {
 
 		try {
 			const isFilterOn = document.getElementById('enable_filter').checked;
+			const builderConfig = isFilterOn ? readBuilderFilter() : undefined;
+			const builder = builderConfig && compileBuilderFilter(builderConfig);
+			const builderSettings = builder && Object.assign(new T.GeneratorSettings(), this.settings);
 			const pregen = document.getElementById('pregen').value;
 			const predicate = document.getElementById('predicate').value;
 			const postgen = document.getElementById('postgen').value;
 
-			let attemptsLimit = 1000;
+			let attemptsLimit = builder?.attempts ?? 1000;
 			let gen = true;
 			let attempts = isFilterOn ? 0 : attemptsLimit - 1;
 			let status = false;
+			let matchedBody;
 
 			// A fixed user seed would produce the same system on every filtered attempt,
 			// so treat it as a base seed and derive a new seed for each retry.
@@ -343,7 +354,7 @@ class SystemGenerator {
 				});
 				stopFilterButton.hidden = false;
 				stopFilterButton.disabled = false;
-				eval(pregen);
+				if (!builder) eval(pregen);
 			}
 
 			let nextYield = performance.now() + 16;
@@ -352,7 +363,17 @@ class SystemGenerator {
 					? (attempts === 0 ? baseSeed : `${baseSeed}#attempt${attempts}`)
 					: undefined;
 
-				this.generate(seedOverride);
+				if (builder) {
+					const candidate = this.#generateSystem(builderSettings, seedOverride);
+					matchedBody = builder.matchSystem(candidate);
+					if (matchedBody) {
+						this.system = candidate;
+						this.settings.seed = candidate.settings.seed;
+						finish();
+					}
+				} else {
+					this.generate(seedOverride);
+				}
 				attempts++;
 
 				const filter = (/** @type {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} */ body) => {
@@ -373,7 +394,7 @@ class SystemGenerator {
 				}
 
 				if (isFilterOn) {
-					this.system.bodies.forEach(body => { filter(body) });
+					if (!builder) this.system.bodies.forEach(body => { filter(body) });
 
 					// Let the browser repaint and process input during long filter runs.
 					if (gen && attempts < attemptsLimit && performance.now() >= nextYield) {
@@ -394,7 +415,7 @@ class SystemGenerator {
 			if (isFilterOn) {
 				genStatus.innerText = `${status ? '✅' : '❌'} (${attempts}/${attemptsLimit} attempts${attemptNote})`;
 
-				eval(postgen);
+				if (!builder) eval(postgen);
 			}
 			else {
 				genStatus.innerText = '✓ (no filter)';
@@ -403,10 +424,12 @@ class SystemGenerator {
 			this.feedbackId++;
 			genStatus.innerText += ` | ${this.feedback[this.feedbackId % this.feedback.length]} | ${(new Date()).toISOString()}`;
 
-			seedInput.placeholder = this.system.settings.seed;
+			const result = builder && !status ? undefined : this.system;
+			if (result) seedInput.placeholder = result.settings.seed;
 
 			eventBus.emit(events.Generator.Generation.Completed, {
-				data: this.system,
+				data: result,
+				matchedBody,
 				status: isFilterOn ? (status ? 'found' : 'not_found') : null
 			});
 		}
