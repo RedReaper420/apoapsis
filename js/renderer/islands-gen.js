@@ -217,7 +217,8 @@ export function generateSphericalPlanetMap(
 	vegetationColor = null,
 	systemSeed = prng.getBaseSeed(),
 	waterIceCover = 0,
-	showVolcanicDetail = false
+	showVolcanicDetail = false,
+	landColorVariation = 0
 ) {
 	const texRng = seed !== undefined ? aleaPRNG(systemSeed, seed, 'surface-map') : Math.random;
 	FastNoise.reseed(texRng);
@@ -240,12 +241,18 @@ export function generateSphericalPlanetMap(
 
 	const rgbOcean = hasOcean ? hexToRgb(oceanColor) : hexToRgb(landColor);
 	const rgbLand = hexToRgb(landColor);
+	const variation = utils.clamp(landColorVariation, 0, 1);
+	const neutralLand = 0.21 * rgbLand[0] + 0.72 * rgbLand[1] + 0.07 * rgbLand[2];
+	const rgbHighland = variation > 0
+		? rgbLand.map(channel => channel + 16 + (neutralLand - channel) * 0.4)
+		: null;
 	const hasVegetation = Boolean(vegetationColor) && !isDryBasin && !isFrozen && !isLava;
 	const rgbVeg = hasVegetation ? hexToRgb(vegetationColor) : null;
 
 	const totalPixels = width * height;
 	const heights = new Float32Array(totalPixels);
 	const detailNoise = new Float32Array(totalPixels);
+	const landNoise = rgbHighland ? new Float32Array(totalPixels) : null;
 	const biomeNoise = hasVegetation ? new Float32Array(totalPixels) : null;
 	const volcanicData = showVolcanicDetail ? new Uint8Array(totalPixels * 4) : null;
 	let index = 0;
@@ -273,6 +280,7 @@ export function generateSphericalPlanetMap(
 			const ridge = 1.0 - Math.abs(n4);
 			heights[index] = n1 + n2 * 0.5 + n3 * 0.25 + n4 * 0.125 + n5 * 0.0625;
 			detailNoise[index] = ridge * 0.65 + (n5 * 0.5 + 0.5) * 0.35;
+			if (landNoise) landNoise[index] = 0.5 + 0.4 * n2 + 0.1 * n3;
 			if (volcanicData) {
 				// Coast relief, two signed fissure fields and broad patches of activity.
 				const offset = index * 4;
@@ -382,6 +390,14 @@ export function generateSphericalPlanetMap(
 			let baseR = rgbLand[0] * shade;
 			let baseG = rgbLand[1] * shade;
 			let baseB = rgbLand[2] * shade;
+
+			if (rgbHighland) {
+				const highlandShare = utils.clamp(0.65 * elevFactor + 0.55 * landNoise[i] - 0.10, 0, 1);
+				const mix = highlandShare * variation * shade;
+				baseR += (rgbHighland[0] - rgbLand[0]) * mix;
+				baseG += (rgbHighland[1] - rgbLand[1]) * mix;
+				baseB += (rgbHighland[2] - rgbLand[2]) * mix;
+			}
 
 			if (hasVegetation && rgbVeg) {
 				// Coastal ramp (beach -> lowland flora) and alpine treeline fade-out at high elevations

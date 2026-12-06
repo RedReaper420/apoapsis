@@ -421,11 +421,15 @@ function drySurface() {
 	return { ocean: 'Dry', oceanCover: 0, oceanAlbedo: 0, surfaceIceCover: 0, oceanDepth: new T.Value(0, T.units.Dist.m) };
 }
 
+export function setDryBasinColor(planet) {
+	const color = utils.parseColor(planet.color);
+	const rgb = ['r', 'g', 'b'].map(channel => Math.floor(color[channel] * 0.85).toString(16).padStart(2, '0'));
+	planet.oceanColor = '#' + rgb.join('');
+}
+
 export function setOceanAppearance(planet, previousOcean) {
 	if (planet.ocean === 'Dry') {
-		const color = utils.parseColor(planet.color);
-		const rgb = ['r', 'g', 'b'].map(channel => Math.floor(color[channel] * 0.85).toString(16).padStart(2, '0'));
-		planet.oceanColor = '#' + rgb.join('');
+		if (planet.color) setDryBasinColor(planet);
 		if (previousOcean !== 'Dry' || planet.oceanCoverVisual === undefined) {
 			const ice = Math.min(1, Math.cbrt(planet.core.composition.ice / FULL_OCEAN_MASS_FRACTION));
 			planet.oceanCoverVisual = ice * 0.75 + prng.range(0.25, 0.75) * 0.25;

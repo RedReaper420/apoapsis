@@ -220,8 +220,8 @@ export function planetGeneration_Stage3(settings, planet) {
 		});
 
 		if (planet.type === T.planetTypes.Terrestrial) terrestrial.setSurfaceTemperature(planet);
+		else planet.color = giants.getColor(planet);
 
-		setPlanetColor(planet);
 		planet.glowColor = getGlowColor(planet.temperature);
 
 		planet.life = 0;
@@ -250,6 +250,7 @@ export function planetGeneration_Stage3(settings, planet) {
 			);
 			planet.vegetationColor = terrestrial.getVegetationColor(planet);
 			planet.glowColor = getGlowColor(planet.temperature);
+		terrestrial.setLandColors(planet);
 			if (planet.ocean === 'Lava') planet.oceanColor = planet.glowColor.slice(0, -2);
 		}
 		
@@ -827,21 +828,6 @@ function calculateEquilibriumTemperature(planet) {
 	const T_bb = planet.temperature_bb.as(T.units.Temp.K);
 	const T_eq = T_bb * Math.pow(1 - planet.albedo, 1/4);
 	return new T.Value(T_eq, T.units.Temp.K);
-}
-
-/**
- * Gets base/surface color for a planet.
- * 
- * @see {@link terrestrial.getColor}
- * @see {@link giants.getColor}
- * 
- * @param {T.Planet} planet 
- */
-function setPlanetColor(planet) {
-	if (planet.type === T.planetTypes.Terrestrial)
-		planet.color = terrestrial.getColor(planet);
-	else
-		planet.color = giants.getColor(planet)
 }
 
 /**

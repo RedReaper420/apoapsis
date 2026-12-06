@@ -312,7 +312,8 @@ class Renderer {
 						vegColor,
 						system.settings?.seed,
 						eyeballOcean?.waterIceCover,
-						volcanicActivity > 0 || Boolean(eyeballOcean?.lavaClimate)
+						volcanicActivity > 0 || Boolean(eyeballOcean?.lavaClimate),
+						body.landColorVariation
 					)
 					: generateGiantCloudMap(body, system.settings?.seed);
 			}

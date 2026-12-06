@@ -1,6 +1,8 @@
 
 import * as T from "../../data/types.js";
 import consts from "../../data/consts.js";
+import aleaPRNG from "../../dependencies/aleaPRNG-1.1-mod.js";
+import { clamp } from "../../utils/utils.js";
 
 import * as ocean from "./ocean.js";
 import * as atmosphere from "./atmosphere.js";
@@ -169,19 +171,44 @@ export function calculateAlbedo(planet, surface = planet) {
 	return Math.min(0.95, albedo_atmosphere + (1 - albedo_atmosphere) ** 2 * albedo_surface);
 }
 
+const COOL_SILICATE = [137, 145, 153];
+const WARM_SILICATE = [181, 157, 121];
+const BASALT = [72, 76, 84];
+const OXIDIZED_ROCK = [176, 97, 56];
+
 /**
- * Gets surface color for a terrestrial planet.
- * @param {T.Planet} planet 
+ * Gets the base color of exposed rock using composition and surface history.
+ * @param {T.Planet} planet
+ * @returns {string} Hex color `#RRGGBB`
  */
 export function getColor(planet) {
-	const metallicity = planet.core.composition.iron / (1 - planet.core.composition.ice);
+	const { iron = 0, rock = 0 } = planet.core?.composition ?? {};
+	const dryFraction = iron + rock;
+	if (!Number.isFinite(dryFraction) || dryFraction <= 0) return '#8d8a84';
 
-	const red 	= Math.floor(65 + 90 * (1 - metallicity));
-	const green = Math.floor(55 + 80 * (1 - metallicity));
-	const blue 	= Math.floor(45 + 70 * (1 - metallicity));
-	
-	const toHex = (colorVal) => colorVal.toString(16).padStart(2, '0');
-	return `#${toHex(red)}${toHex(green)}${toHex(blue)}`;
+	const dryIronShare = clamp(iron / dryFraction, 0, 1);
+	const rng = aleaPRNG(planet.genData?.seed ?? planet.name ?? 'planet', 'land-color');
+	const warmth = rng();
+	const hasLava = planet.ocean === 'Lava';
+	const basaltShare = clamp(0.08 + 0.55 * rng() + 0.40 * dryIronShare + (hasLava ? 0.48 : 0), 0, 1);
+	const brightness = (0.94 + 0.12 * rng()) * (1 - 0.20 * dryIronShare);
+	const oxidation = planet.planetEvolution?.rockOxidationFraction ?? 0;
+	const ochreShare = Math.sqrt(oxidation) * (hasLava ? 0.14 : 0.72);
+	const rgb = COOL_SILICATE.map((coolChannel, i) => {
+		const silicate = coolChannel + (WARM_SILICATE[i] - coolChannel) * warmth;
+		const rockColor = silicate + (BASALT[i] - silicate) * basaltShare;
+		const weathered = rockColor + (OXIDIZED_ROCK[i] - rockColor) * ochreShare;
+		return Math.round(weathered * brightness).toString(16).padStart(2, '0');
+	});
+	return '#' + rgb.join('');
+}
+
+/** Sets the rock and dry basin colors after the climate and life simulation. */
+export function setLandColors(planet) {
+	planet.color = getColor(planet);
+	const oxidation = planet.planetEvolution?.rockOxidationFraction ?? 0;
+	planet.landColorVariation = 0.65 + 0.35 * oxidation;
+	if (planet.ocean === 'Dry') ocean.setDryBasinColor(planet);
 }
 
 // Astrobiological vegetation palette stops by effective stellar temperature (K)

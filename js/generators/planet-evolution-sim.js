@@ -33,6 +33,13 @@ export class PlanetEvolution {
 		this.dissipationManager = new DissipationManager(this);
 	}
 
+	/** Fraction of the accessible rock's oxygen uptake capacity used during water loss. */
+	get rockOxidationFraction() {
+		const { remainingOxygenCapacity, waterLoss } = this.dissipationManager;
+		const absorbed = waterLoss?.oxygenAbsorbed ?? 0;
+		return absorbed > 0 ? absorbed / (absorbed + remainingOxygenCapacity) : 0;
+	}
+
 	doTheEvolution() {
 		let d_t = 1e4;
 		let t = 0;
