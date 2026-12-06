@@ -5,11 +5,11 @@ export default function drawBarycenter() {
 	if (!(this instanceof T.Binary))
 		return;
 
+	const rend = this.renderer;
 	const coords = this.position.screen;
-	if (coords.visible === false)
+	if (!rend.setting_showMarkers || coords.visible === false)
 		return;
 
-	const rend = this.renderer;
 	const ctx = rend.ctx;
 
 	const scaleFactor = coords.scaleFactor ?? 1.0;
