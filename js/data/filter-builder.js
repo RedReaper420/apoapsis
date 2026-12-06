@@ -1,5 +1,8 @@
 import * as T from './types.js';
 import { getBinaryCompanion, isMoon } from './body-role.js';
+import { getStellarOrbiter } from '../generators/giants/thermal.js';
+import { stellarSpectralClasses } from '../generators/star-gen.js';
+import { getEyeballOcean, getOceanSubstance, getOceanSurfaceCoverage, oceanSubstances } from '../generators/terrestrial/ocean.js';
 
 export const builderFilterVersion = 1;
 export const minBuilderAttempts = 100;
@@ -16,6 +19,12 @@ export const builderTargets = new Map([
 	['star', { label: 'Star', matches: body => body instanceof T.Star }],
 ]);
 
+export const hostOrbitTypes = new Map([
+	['any', 'Any'],
+	['single', 'Around one star'],
+	['binary', 'Around a stellar pair'],
+]);
+
 const comparisons = new Map([
 	['eq', { label: 'Is', test: (actual, value) => actual === value }],
 	['neq', { label: 'Is not', test: (actual, value) => actual !== value }],
@@ -25,6 +34,15 @@ const comparisons = new Map([
 ]);
 const numericOperators = ['gte', 'lte', 'between'];
 const yesNo = [[true, 'Yes'], [false, 'No']];
+
+function readSurfaceCoverage(body, phase) {
+	if (body.type !== T.planetTypes.Terrestrial || typeof body.ocean !== 'string') return undefined;
+	return 100 * getOceanSurfaceCoverage(body, getEyeballOcean(body))[phase];
+}
+
+function readMagnetopauseKm(body) {
+	return body.magneticField > 0 ? body.magnetosphereRadius?.as(T.units.Dist.km) : undefined;
+}
 
 const fields = [
 	{
@@ -51,6 +69,24 @@ const fields = [
 		read: (body, unit) => body.temperature.as(unit),
 	},
 	{
+		id: 'spectralClass', label: 'Spectral class', stellar: true, operators: ['eq', 'neq'],
+		choices: stellarSpectralClasses.map(type => [type, type]),
+		read: body => body.type?.[0],
+	},
+	{
+		id: 'stellarAge', label: 'Age', stellar: true, operators: numericOperators,
+		units: [T.units.Time.Gy, T.units.Time.My],
+		read: (body, unit) => body.age?.as(unit),
+	},
+	{
+		id: 'luminosity', label: 'Luminosity (L☉)', stellar: true, operators: numericOperators,
+		read: body => body.luminosity,
+	},
+	{
+		id: 'metallicity', label: 'Metallicity [Fe/H]', stellar: true, operators: numericOperators,
+		read: body => body.metallicity,
+	},
+	{
 		id: 'surfacePressure', label: 'Surface pressure (terrestrial)', planetary: true, operators: numericOperators,
 		units: [T.units.Press.bar, T.units.Press.atm, T.units.Press.Pa],
 		read: (body, unit) => body.type === T.planetTypes.Terrestrial ? body.atmosphere?.pressure?.as(unit) : undefined,
@@ -59,6 +95,39 @@ const fields = [
 		id: 'surfaceGravity', label: 'Surface gravity', planetary: true, operators: numericOperators,
 		units: [T.units.Acc.g, T.units.Acc.m_s2],
 		read: (body, unit) => body.g?.as(unit),
+	},
+	{
+		id: 'oceanSubstance', label: 'Ocean substance', planetary: true, operators: ['eq'],
+		choices: oceanSubstances.map(substance => [substance, substance]),
+		read: body => body.type === T.planetTypes.Terrestrial ? getOceanSubstance(body, getEyeballOcean(body)) : undefined,
+	},
+	{
+		id: 'liquidCoverage', label: 'Liquid coverage (%)', planetary: true, operators: numericOperators,
+		read: body => readSurfaceCoverage(body, 'liquid'),
+	},
+	{
+		id: 'iceCoverage', label: 'Ice coverage (%)', planetary: true, operators: numericOperators,
+		read: body => readSurfaceCoverage(body, 'ice'),
+	},
+	{
+		id: 'hasMagneticField', label: 'Has magnetic field', planetary: true, operators: ['eq'],
+		choices: yesNo,
+		read: body => Number.isFinite(body.magneticField) ? body.magneticField > 0 : undefined,
+	},
+	{
+		id: 'magneticFluxDensity', label: 'Magnetic flux density (μT)', planetary: true, operators: numericOperators,
+		read: body => Number.isFinite(body.magneticField) ? body.magneticField * 1e6 : undefined,
+	},
+	{
+		id: 'magnetopauseKm', label: 'Magnetopause radius (km)', planetary: true, operators: numericOperators,
+		read: readMagnetopauseKm,
+	},
+	{
+		id: 'magnetopauseRadii', label: 'Magnetopause (body radii)', planetary: true, operators: numericOperators,
+		read: body => {
+			const radius = readMagnetopauseKm(body);
+			return radius === undefined ? undefined : radius / body.radius.as(T.units.Dist.km);
+		},
 	},
 	{
 		id: 'eccentricity', label: 'Orbital eccentricity', operators: numericOperators,
@@ -83,7 +152,8 @@ const fields = [
 ];
 
 export function getBuilderFields(target) {
-	return new Map(fields.filter(field => !field.planetary || target !== 'star').map(field => [field.id, field]));
+	return new Map(fields.filter(field => target === 'star' ? !field.planetary : !field.stellar)
+		.map(field => [field.id, field]));
 }
 
 export function getBuilderOperators(field) {
@@ -121,10 +191,24 @@ function compileConditions(target, conditions, label) {
 	return body => checks.every(check => check(body));
 }
 
+function compileHostStarFilter(config) {
+	const { orbit, conditions } = config ?? {};
+	if (!hostOrbitTypes.has(orbit) || !Array.isArray(conditions))
+		throw new Error('Invalid host star filter.');
+
+	const matchesStar = compileConditions('star', conditions, 'Host star condition');
+	return body => {
+		const host = getStellarOrbiter(body).parentBody;
+		if (host instanceof T.BinaryStar)
+			return orbit !== 'single' && (matchesStar(host.primary) || matchesStar(host.secondary));
+		return orbit !== 'binary' && host instanceof T.Star && matchesStar(host);
+	};
+}
+
 export function compileBuilderFilter(config) {
 	if (config?.version !== builderFilterVersion)
 		throw new Error('Unsupported filter version.');
-	const { enabled, target, systemType, attempts, conditions, moonConditions } = config;
+	const { enabled, target, systemType, attempts, conditions, moonConditions, hostStar } = config;
 	const bodyType = builderTargets.get(target);
 	if (typeof enabled !== 'boolean' || !bodyType || !Array.isArray(conditions))
 		throw new Error('Invalid filter settings.');
@@ -140,9 +224,13 @@ export function compileBuilderFilter(config) {
 			throw new Error('Invalid moon filter for the selected body type.');
 		matchesMoon = compileConditions('moon', moonConditions, 'Moon condition');
 	}
+	if (hostStar !== undefined && target === 'star')
+		throw new Error('Host star conditions apply to planetary bodies.');
+	const matchesHost = hostStar === undefined ? null : compileHostStarFilter(hostStar);
 
 	function findBody(body) {
 		if (bodyType.matches(body) && matchesConditions(body) &&
+			(!matchesHost || matchesHost(body)) &&
 			(!matchesMoon || body.bodies.some(moon => moon.parentBody === body && isMoon(moon) && matchesMoon(moon))))
 			return body;
 		if (body instanceof T.Binary) {

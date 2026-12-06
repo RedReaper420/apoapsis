@@ -21,11 +21,16 @@ const LAVA_FLOW_TEMPERATURE = 1670;
 // The Earth's ocean covers 71% of its surface at a mass fraction of 0.00022.
 const FULL_OCEAN_MASS_FRACTION = 0.00067;
 const OCEANS = {
-	lava: { name: 'Lava', color: '#ff4400', albedo: 0.04, density: 2200, bulk: 3e9 },
 	water: { name: 'Water', color: '#0b4187', albedo: 0.06, density: 1025, bulk: 2.2e9 },
-	methane: { name: 'Methane', color: '#954804', albedo: 0.02, density: 423, bulk: 1.3e8 },
 	ammonia: { name: 'Ammonia water', color: '#1397c7', albedo: 0.05, density: 890, bulk: 11e9 },
+	methane: { name: 'Methane', color: '#954804', albedo: 0.02, density: 423, bulk: 1.3e8 },
+	lava: { name: 'Lava', color: '#ff4400', albedo: 0.04, density: 2200, bulk: 3e9 },
 };
+export const oceanSubstances = Object.freeze(Object.values(OCEANS).map(substance => substance.name));
+
+export function getOceanSubstance(planet, eyeball) {
+	return eyeball?.liquidName ?? planet.ocean?.replace(/ \(frozen\)$/, '');
+}
 
 function getSurfaceWaterMass(planet, vaporMass) {
 	const ice = planet.core.composition.ice;
@@ -167,7 +172,7 @@ export function getEyeballOcean(planet, temperatureRange) {
 		};
 	}
 
-	const oceanName = planet.ocean?.replace(/ \(frozen\)$/, '');
+	const oceanName = getOceanSubstance(planet);
 	if (oceanName !== OCEANS.water.name && oceanName !== OCEANS.ammonia.name && oceanName !== OCEANS.methane.name)
 		return null;
 

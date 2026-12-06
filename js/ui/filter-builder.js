@@ -1,7 +1,7 @@
 import { systemTypes, unitNames } from '../data/types.js';
 import {
 	builderFilterVersion, builderTargets, minBuilderAttempts, defaultBuilderAttempts, maxBuilderAttempts,
-	getBuilderFields, getBuilderOperators, compileBuilderFilter,
+	getBuilderFields, getBuilderOperators, compileBuilderFilter, hostOrbitTypes,
 } from '../data/filter-builder.js';
 
 const enabled = document.getElementById('enable_filter');
@@ -17,6 +17,10 @@ const targetMessage = document.getElementById('filter-target-message');
 const moonFilter = document.getElementById('filter-moon');
 const hasMoon = document.getElementById('filter-has-moon');
 const moonFields = document.getElementById('filter-moon-conditions');
+const hostFilter = document.getElementById('filter-host');
+const filterHostStar = document.getElementById('filter-host-star');
+const hostFields = document.getElementById('filter-host-conditions');
+const hostOrbit = document.getElementById('filter-host-orbit');
 const result = document.getElementById('filter-result');
 const resultSeed = document.getElementById('filter-result-seed');
 const bodyEditor = createConditionEditor(
@@ -28,6 +32,11 @@ const moonEditor = createConditionEditor(
 	document.getElementById('filter-moon-condition-list'),
 	document.getElementById('filter-add-moon-condition'),
 	() => 'moon',
+);
+const hostEditor = createConditionEditor(
+	document.getElementById('filter-host-condition-list'),
+	document.getElementById('filter-add-host-condition'),
+	() => 'star',
 );
 
 function setOptions(select, options, selected = options[0][0]) {
@@ -136,9 +145,11 @@ function createConditionEditor(list, addButton, getTarget) {
 	};
 }
 
-function updateMoonFilter() {
+function updateRelations() {
 	moonFilter.hidden = !builderTargets.get(target.value).canHaveMoons;
 	moonFields.hidden = !hasMoon.checked;
+	hostFilter.hidden = target.value === 'star';
+	hostFields.hidden = !filterHostStar.checked;
 }
 
 function updateMode() {
@@ -167,6 +178,7 @@ export function readBuilderFilter() {
 		target: target.value, systemType: systemType.value, attempts: readAttemptLimit(),
 		conditions: bodyEditor.read(),
 		...(hasMoon.checked && !moonFilter.hidden ? { moonConditions: moonEditor.read() } : {}),
+		...(filterHostStar.checked && !hostFilter.hidden ? { hostStar: { orbit: hostOrbit.value, conditions: hostEditor.read() } } : {}),
 	};
 }
 
@@ -185,7 +197,10 @@ export function loadBuilderFilter(config) {
 	bodyEditor.replace(config.conditions);
 	hasMoon.checked = config.moonConditions !== undefined;
 	moonEditor.replace(config.moonConditions ?? []);
-	updateMoonFilter();
+	filterHostStar.checked = config.hostStar !== undefined;
+	hostOrbit.value = config.hostStar?.orbit ?? 'any';
+	hostEditor.replace(config.hostStar?.conditions ?? []);
+	updateRelations();
 	targetMessage.textContent = '';
 	updateMode();
 }
@@ -197,6 +212,7 @@ export function updateBuilderResult(seed = '') {
 
 setOptions(target, [...builderTargets].map(([id, entry]) => [id, entry.label]));
 setOptions(systemType, [['', 'Any'], ...Object.values(systemTypes).map(type => [type, type])]);
+setOptions(hostOrbit, [...hostOrbitTypes]);
 attemptSlider.min = minAttemptPosition;
 attemptSlider.max = maxAttemptPosition;
 attemptSlider.valueAsNumber = Math.log10(defaultBuilderAttempts);
@@ -209,10 +225,11 @@ target.addEventListener('change', () => {
 	const fields = getBuilderFields(target.value);
 	const available = previous.filter(condition => fields.has(condition.field));
 	bodyEditor.replace(available);
-	targetMessage.textContent = available.length === previous.length ? '' : 'Removed conditions that only apply to planetary bodies.';
-	updateMoonFilter();
+	targetMessage.textContent = available.length === previous.length ? '' : 'Removed conditions unavailable for the selected body type.';
+	updateRelations();
 });
-hasMoon.addEventListener('change', updateMoonFilter);
+hasMoon.addEventListener('change', updateRelations);
+filterHostStar.addEventListener('change', updateRelations);
 mode.addEventListener('change', updateMode);
-updateMoonFilter();
+updateRelations();
 updateMode();

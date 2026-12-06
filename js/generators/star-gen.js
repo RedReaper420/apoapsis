@@ -277,6 +277,7 @@ const starTypeChart = [
 	Object.freeze({ type: 'K', max:  5200, min:  3700 }),
 	Object.freeze({ type: 'M', max:  3700, min:  2300 }),
 ];
+export const stellarSpectralClasses = Object.freeze(starTypeChart.map(({ type }) => type));
 
 /**
  * Determines the 2-character spectral type (e.g., "G5", "K8", "O2") from temperature.

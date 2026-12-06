@@ -215,6 +215,22 @@
 						</fieldset>
 					</div>
 
+					<div id="filter-host" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-host-star" type="checkbox" aria-controls="filter-host-conditions">
+							Filter host star
+						</label>
+						<fieldset class="filter-conditions" id="filter-host-conditions" hidden>
+							<legend>All conditions on the same host star</legend>
+							<div class="filter-settings">
+								<label for="filter-host-orbit">Stellar orbit</label>
+								<select id="filter-host-orbit"></select>
+							</div>
+							<div id="filter-host-condition-list"></div>
+							<button id="filter-add-host-condition" type="button">Add host star condition</button>
+						</fieldset>
+					</div>
+
 					<div class="filter-result" id="filter-result" hidden>
 						<output id="filter-result-seed" aria-label="Result seed"></output>
 						<button type="button" name="copyFilterSeed">Copy result seed</button>
