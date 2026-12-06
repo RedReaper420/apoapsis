@@ -902,6 +902,25 @@ textarea {
 	border-radius: var(--corner-radius);
 }
 
+.filter-any-group {
+	min-width: 0;
+	margin: 0 0 0.6em;
+	padding: 0.4em 0.55em 0.55em;
+	border: 1px solid var(--col-main-dim);
+	border-inline-start-width: 2px;
+	border-radius: var(--corner-radius);
+}
+
+.filter-group-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4em;
+}
+
+.filter-add-group {
+	margin-inline-start: 0.35em;
+}
+
 .filter-relation-toggle {
 	display: inline-flex;
 	align-items: center;

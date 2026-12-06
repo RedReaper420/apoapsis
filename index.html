@@ -181,6 +181,16 @@
 				</div>
 
 				<div id="filter-builder">
+					<template id="filter-any-group-template">
+						<fieldset class="filter-any-group">
+							<legend>Any of these conditions</legend>
+							<div class="filter-any-list"></div>
+							<div class="filter-group-actions">
+								<button type="button" class="filter-add-alternative">Add alternative</button>
+								<button type="button" class="filter-remove-group">Remove group</button>
+							</div>
+						</fieldset>
+					</template>
 					<div class="filter-settings">
 						<label for="filter-target">Find at least one</label>
 						<select id="filter-target"></select>

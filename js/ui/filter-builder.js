@@ -34,6 +34,7 @@ const filterCompanion = document.getElementById('filter-binary-companion');
 const companionFields = document.getElementById('filter-companion-conditions');
 const result = document.getElementById('filter-result');
 const resultSeed = document.getElementById('filter-result-seed');
+const anyGroupTemplate = document.getElementById('filter-any-group-template');
 const bodyEditor = createConditionEditor(
 	document.getElementById('filter-condition-list'),
 	document.getElementById('filter-add-condition'),
@@ -147,27 +148,50 @@ function createConditionRow(bodyTarget, initial = {}) {
 	return { row, field, remove, read: () => read() };
 }
 
-function createConditionEditor(list, addButton, getTarget) {
-	const rows = new Map();
+function createConditionEditor(list, addButton, getTarget, allowGroups = true) {
+	const entries = new Map();
+
+	function appendEntry(element, remove, read) {
+		remove.addEventListener('click', () => {
+			const neighbor = element.nextElementSibling ?? element.previousElementSibling;
+			entries.delete(element);
+			element.remove();
+			(neighbor?.querySelector('select, button') ?? addButton).focus();
+		});
+		entries.set(element, read);
+		list.append(element);
+	}
 
 	function add(initial) {
+		if (allowGroups && initial?.anyOf !== undefined) return addGroup(initial.anyOf);
 		const { row, field, remove, read } = createConditionRow(getTarget(), initial);
-		remove.addEventListener('click', () => {
-			const next = row.nextElementSibling?.firstElementChild ?? row.previousElementSibling?.firstElementChild ?? addButton;
-			rows.delete(row);
-			row.remove();
-			next.focus();
-		});
-		rows.set(row, read);
-		list.append(row);
+		appendEntry(row, remove, read);
 		return field;
 	}
 
+	function addGroup(alternatives = [{}]) {
+		const group = anyGroupTemplate.content.firstElementChild.cloneNode(true);
+		const groupList = group.querySelector('.filter-any-list');
+		const addAlternative = group.querySelector('.filter-add-alternative');
+		const groupEditor = createConditionEditor(groupList, addAlternative, getTarget, false);
+		groupEditor.replace(alternatives);
+		appendEntry(group, group.querySelector('.filter-remove-group'), () => ({ anyOf: groupEditor.read() }));
+		return groupList.querySelector('select') ?? addAlternative;
+	}
+
 	addButton.addEventListener('click', () => add().focus());
+	if (allowGroups) {
+		const addGroupButton = document.createElement('button');
+		addGroupButton.type = 'button';
+		addGroupButton.className = 'filter-add-group';
+		addGroupButton.textContent = 'Add alternatives';
+		addGroupButton.addEventListener('click', () => addGroup().focus());
+		addButton.after(addGroupButton);
+	}
 	return {
-		read: () => [...rows.values()].map(read => read()),
+		read: () => [...entries.values()].map(read => read()),
 		replace(values) {
-			rows.clear();
+			entries.clear();
 			list.replaceChildren();
 			values.forEach(add);
 		},
@@ -186,11 +210,22 @@ function updateRelations() {
 }
 
 function retainAvailableConditions(editor, target, message) {
-	const previous = editor.read();
 	const fields = getBuilderFields(target);
-	const available = previous.filter(condition => fields.has(condition.field));
+	const available = [];
+	let removed = false;
+	for (const condition of editor.read()) {
+		if (condition.anyOf) {
+			const alternatives = condition.anyOf.filter(alternative => fields.has(alternative.field));
+			if (alternatives.length !== condition.anyOf.length) removed = true;
+			if (alternatives.length || condition.anyOf.length === 0) available.push({ anyOf: alternatives });
+		} else if (fields.has(condition.field)) {
+			available.push(condition);
+		} else {
+			removed = true;
+		}
+	}
 	editor.replace(available);
-	message.textContent = available.length === previous.length ? '' : 'Removed conditions unavailable for the selected body type.';
+	message.textContent = removed ? 'Removed conditions unavailable for the selected body type.' : '';
 }
 
 function updateMode() {

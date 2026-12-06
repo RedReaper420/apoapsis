@@ -267,10 +267,10 @@ export function getBuilderOperators(field) {
 
 function compileConditions(target, conditions, label) {
 	const availableFields = getBuilderFields(target);
-	const checks = conditions.map((condition, index) => {
+
+	function compileCondition(condition, row) {
 		const { field, operator, value, max, unit, gas } = condition ?? {};
 		const property = availableFields.get(field);
-		const row = `${label} ${index + 1}`;
 		if (!property?.operators.includes(operator))
 			throw new Error(`${row} needs a supported field and comparison.`);
 		if (property.gasChoices && !property.gasChoices.some(([choice]) => choice === gas))
@@ -294,6 +294,17 @@ function compileConditions(target, conditions, label) {
 			const actual = property.read(body, unit, gas);
 			return actual !== undefined && test(actual, value, max);
 		};
+	}
+
+	const checks = conditions.map((condition, index) => {
+		const row = `${label} ${index + 1}`;
+		if (condition?.anyOf === undefined) return compileCondition(condition, row);
+		if (!Array.isArray(condition.anyOf) || condition.anyOf.length === 0)
+			throw new Error(`${row} needs at least one alternative.`);
+
+		const alternatives = condition.anyOf.map((alternative, index) =>
+			compileCondition(alternative, `${row}, alternative ${index + 1}`));
+		return body => alternatives.some(check => check(body));
 	});
 	return body => checks.every(check => check(body));
 }
