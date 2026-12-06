@@ -139,23 +139,6 @@ export default function generatePlanetProfile(body) {
 		bodyMassKg.innerText = body.mass.as(T.units.Mass.kg).toExponential(3).replace('+','') + ' kg';
 		//#endregion
 
-		//#region | Binary mass fraction
-		const binaryMassFractionRow = planet.querySelector('#binaryMassFractionRow');
-		if (body.parentBody instanceof T.Binary) {
-			if ((body.parentBody.primary === body) || (body.parentBody.secondary === body)) {
-				const binaryMassFraction = planet.querySelector('#binaryMassFraction');
-				const binaryFraction = body.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
-				binaryMassFraction.innerText = `${(binaryFraction * 100).toFixed(1)}%${binaryFraction < 0.5 ? ` (1:${(1 / binaryFraction).toFixed(1)})`: ''}`;
-			}
-			else {
-				binaryMassFractionRow.remove();
-			}
-		}
-		else {
-			binaryMassFractionRow.remove();
-		}
-		//#endregion
-
 		//#region | Parent mass fraction
 		const parentMassFractionRow = planet.querySelector('#parentMassFractionRow');
 		if (moon) {

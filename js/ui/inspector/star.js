@@ -45,18 +45,6 @@ export default function generateStarProfile(body) {
 		bodyMassKg.innerText = body.mass.as(T.units.Mass.kg).toExponential(3).replace('+','') + ' kg';
 		//#endregion
 
-		//#region | Binary mass fraction
-		const binaryMassFractionRow = star.querySelector('#binaryMassFractionRow');
-		if (body.parentBody instanceof T.Binary) {
-			const binaryMassFraction = star.querySelector('#binaryMassFraction');
-			const binaryFraction = body.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
-			binaryMassFraction.innerText = `${(binaryFraction * 100).toFixed(1)}%${binaryFraction < 0.5 ? ` (1:${(1 / binaryFraction).toFixed(1)})`: ''}`;
-		}
-		else {
-			binaryMassFractionRow.remove();
-		}
-		//#endregion
-
 		//#region | Radius
 		const bodyRadiusRSun = star.querySelector('#bodyRadiusRSun');
 		bodyRadiusRSun.innerText = body.radius.as(T.units.Dist.R_Sun).toPrecision(3) + ' R☉';

@@ -273,11 +273,11 @@
 					<td id="bodyRole"></td>
 				</tr>
 				<tr>
-					<th>Body 1</th>
+					<th>Primary component</th>
 					<td><span id="body1"></span></td>
 				</tr>
 				<tr>
-					<th>Body 2</th>
+					<th>Secondary component</th>
 					<td><span id="body2"></span></td>
 				</tr>
 				<tr>
@@ -292,13 +292,17 @@
 					</td>
 				</tr>
 				<tr>
-					<th>Binary mass ratio</th>
+					<th>Mass split (primary + secondary)</th>
 					<td>
 						<span class="progressbar">
-							<span class="progressbar-fill" id="binaryMassRatioBar"></span>
+							<span class="progressbar-fill" id="binaryMassSplitBar"></span>
 						</span>
-						<span id="binaryMassRatio"></span>
+						<span id="binaryMassSplit"></span>
 					</td>
+				</tr>
+				<tr>
+					<th>Secondary / primary mass ratio</th>
+					<td id="binaryMassRatio"></td>
 				</tr>
 			</table>
 		</details>
@@ -340,10 +344,6 @@
 							</span>
 						</span>
 					</td>
-				</tr>
-				<tr id="binaryMassFractionRow">
-					<th>Binary mass fraction</th>
-					<td><span id="binaryMassFraction"></span></td>
 				</tr>
 				<tr>
 					<th>Radius</th>
@@ -486,10 +486,6 @@
 							</span>
 						</span>
 					</td>
-				</tr>
-				<tr id="binaryMassFractionRow">
-					<th>Binary mass fraction</th>
-					<td><span id="binaryMassFraction"></span></td>
 				</tr>
 				<tr id="parentMassFractionRow">
 					<th>Parent mass fraction</th>
@@ -878,54 +874,64 @@
 		<details open>
 			<summary>Orbit</summary>
 			<table>
-				<tr>
-					<th id="parentBodyLabel">Parent body</th>
-					<td id="parentBody"></td>
-				</tr>
-				<tr id="binaryMassRatioRow">
-					<th>Binary mass ratio</th>
-					<td><span id="binaryMassRatio"></span></td>
-				</tr>
-				<tr>
-					<th>Orbital period</th>
-					<td><span id="orbitalPeriodValue"></span> <span id="orbitalPeriodUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Mean orbital speed</th>
-					<td><span id="orbitalSpeed"></span></td>
-				</tr>
-				<tr>
-					<th>Semi-major axis</th>
-					<td><span id="smaValue"></span> <span id="smaUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Periapsis</th>
-					<td><span id="periapsisValue"></span> <span id="periapsisUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Apoapsis</th>
-					<td><span id="apoapsisValue"></span> <span id="apoapsisUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Eccentricity</th>
-					<td><span id="eccentricity"></span></td>
-				</tr>
-				<tr>
-					<th>Inclination</th>
-					<td><span id="inclination"></span></td>
-				</tr>
-				<tr>
-					<th>Retrograde orbit</th>
-					<td><span id="retrogradeOrbit"></span></td>
-				</tr>
-				<tr>
-					<th>Arg. of periapsis</th>
-					<td><span id="argOfPeriapsis"></span></td>
-				</tr>
-				<tr>
-					<th>Longitude of the ascending node</th>
-					<td><span id="longAscNode"></span></td>
-				</tr>
+				<tbody data-orbit="identity">
+					<tr>
+						<th data-orbit="center-label">Parent body</th>
+						<td data-orbit="center"></td>
+					</tr>
+					<tr data-orbit="companion-row">
+						<th>Binary companion</th>
+						<td data-orbit="companion"></td>
+					</tr>
+					<tr data-orbit="mass-share-row">
+						<th>Share of total mass</th>
+						<td data-orbit="mass-share"></td>
+					</tr>
+				</tbody>
+				<tbody>
+					<tr>
+						<th>Orbital period</th>
+						<td data-orbit="period"></td>
+					</tr>
+					<tr data-orbit="speed-row">
+						<th>Circular-equivalent speed</th>
+						<td data-orbit="speed"></td>
+					</tr>
+					<tr>
+						<th data-orbit="axis-label">Semi-major axis</th>
+						<td data-orbit="axis"></td>
+					</tr>
+					<tr>
+						<th data-orbit="periapsis-label">Periapsis</th>
+						<td data-orbit="periapsis"></td>
+					</tr>
+					<tr>
+						<th data-orbit="apoapsis-label">Apoapsis</th>
+						<td data-orbit="apoapsis"></td>
+					</tr>
+					<tr>
+						<th>Eccentricity</th>
+						<td data-orbit="eccentricity"></td>
+					</tr>
+				</tbody>
+				<tbody data-orbit="orientation">
+					<tr>
+						<th>Inclination</th>
+						<td data-orbit="inclination"></td>
+					</tr>
+					<tr>
+						<th>Retrograde orbit</th>
+						<td data-orbit="retrograde"></td>
+					</tr>
+					<tr>
+						<th>Arg. of periapsis</th>
+						<td data-orbit="arg-of-periapsis"></td>
+					</tr>
+					<tr>
+						<th>Longitude of the ascending node</th>
+						<td data-orbit="long-asc-node"></td>
+					</tr>
+				</tbody>
 			</table>
 		</details>
 	</template>

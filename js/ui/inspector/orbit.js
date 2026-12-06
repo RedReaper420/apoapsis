@@ -1,167 +1,104 @@
-
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
-import { isMoon } from "./body-role.js";
+import { calculateOrbitalPeriod } from "../../generators/planet-gen.js";
+import { getBinaryCompanion, isMoon } from "./body-role.js";
 
-/**
- * Generates orbit information section for the body inspector.
- * @param {T.BinaryPlanet|T.BinaryStar|T.Planet|T.Star} body 
- * @returns
- */
+const distanceUnits = [T.units.Dist.m, T.units.Dist.km, T.units.Dist.AU, T.units.Dist.ly];
+const periodUnits = [T.units.Time.s, T.units.Time.h, T.units.Time.d, T.units.Time.y];
+
+function orbitField(section, field) {
+	return section.querySelector(`[data-orbit="${field}"]`);
+}
+
+function cloneOrbitSection() {
+	return document.importNode(document.getElementById('template_orbit').content, true);
+}
+
+function getOrbitalPeriod(body) {
+	return body.orbitalPeriod?.value > 0 ? body.orbitalPeriod : calculateOrbitalPeriod(body);
+}
+
+function formatDistance(distance) {
+	const { value, unit } = utils.getFittingValue(distance, T.units.Dist.m, distanceUnits);
+	return `${value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')} ${unit}`;
+}
+
+function formatAngle(angle) {
+	return Number.isFinite(angle) ? `${utils.radToDeg(angle).toFixed(2)}°` : '—';
+}
+
+function renderMeasurements(section, axis, eccentricity, period) {
+	const { value, unit } = utils.getFittingValue(period, T.units.Time.s, periodUnits, 0.9);
+	orbitField(section, 'period').textContent = `${value.toFixed(2)} ${unit}`;
+	orbitField(section, 'axis').textContent = formatDistance(axis);
+	orbitField(section, 'periapsis').textContent = formatDistance(new T.Value(axis.value * (1 - eccentricity), axis.unit));
+	orbitField(section, 'apoapsis').textContent = formatDistance(new T.Value(axis.value * (1 + eccentricity), axis.unit));
+	orbitField(section, 'eccentricity').textContent = eccentricity.toPrecision(2);
+}
+
+function formatBody(body) {
+	const icon = body instanceof T.Binary ? '♋'
+		: body instanceof T.Star ? '☀️'
+		: body.type === T.planetTypes.Terrestrial ? '🌑' : '🪐';
+	return `${icon} ${body.name}`;
+}
+
+function getBarycentricAxis(body, companion) {
+	if (Number.isFinite(body.orbit.a) && body.orbit.a > 0) {
+		return new T.Value(body.orbit.a, T.units.Dist.m);
+	}
+
+	// Older saves may only have the relative semi-major axis of the pair.
+	const companionFraction = companion.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
+	return new T.Value(body.sma.value * companionFraction, body.sma.unit);
+}
+
 export default function generateOrbitSection(body) {
-	const template_orbit = document.getElementById('template_orbit');
-	/** @type {Node} */
-	const orbit = document.importNode(template_orbit.content, true);
+	const section = cloneOrbitSection();
+	const host = body.parentBody;
+	const companion = getBinaryCompanion(body);
+	const axis = companion ? getBarycentricAxis(body, companion) : body.sma;
+	const period = getOrbitalPeriod(body);
 
-	//#region | Parent body & barycenter
-	const parentBody = orbit.querySelector('#parentBody');
-	const parentBodyLabel = orbit.querySelector('#parentBodyLabel');
-	const binaryMassRatioRow = orbit.querySelector('#binaryMassRatioRow');
+	orbitField(section, 'center').textContent = formatBody(host);
+	if (body instanceof T.Binary) section.querySelector('summary').textContent = 'External orbit';
 
-	let host = body.parentBody;
-	if (isMoon(body)) {
-		parentBodyLabel.textContent = host instanceof T.BinaryPlanet ? 'Orbited pair' : 'Orbited body';
-	}
-	if (body.parentBody instanceof T.Binary) {
-		let isCircumbinary = true;
-		if (body.parentBody.primary === body) {
-			isCircumbinary = false;
-			host = body.parentBody.secondary;
-		}
-		else if (body.parentBody.secondary === body) {
-			isCircumbinary = false;
-			host = body.parentBody.primary;
-		}
-
-		if (!isCircumbinary) {
-			parentBodyLabel.innerText = 'Binary companion';
-
-			const binaryMassRatio = orbit.querySelector('#binaryMassRatio');
-			binaryMassRatio.innerText = (body.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg)).toFixed(2);
-		}
-		else {
-			binaryMassRatioRow.remove();
-		}
-	}
-	else {
-		binaryMassRatioRow.remove();
+	if (companion) {
+		if (!(body instanceof T.Binary)) section.querySelector('summary').textContent = 'Orbit around barycenter';
+		orbitField(section, 'center-label').textContent = 'Barycenter';
+		orbitField(section, 'companion').textContent = formatBody(companion);
+		const share = body.mass.as(T.units.Mass.kg) / host.mass.as(T.units.Mass.kg);
+		orbitField(section, 'mass-share').textContent = `${(100 * share).toFixed(1)}%`;
+		orbitField(section, 'axis-label').textContent = 'Barycentric semi-major axis';
+		orbitField(section, 'periapsis-label').textContent = 'Periapsis from barycenter';
+		orbitField(section, 'apoapsis-label').textContent = 'Apoapsis from barycenter';
+	} else {
+		orbitField(section, 'companion-row').remove();
+		orbitField(section, 'mass-share-row').remove();
+		if (host instanceof T.Binary) orbitField(section, 'center-label').textContent = 'Orbited pair';
+		else if (isMoon(body)) orbitField(section, 'center-label').textContent = 'Orbited body';
 	}
 
-	// Parent body icon
-	const parentType = host instanceof T.Binary
-		? '♋'
-		: host instanceof T.Star
-			? '☀️'
-			: host.type !== T.planetTypes.Terrestrial
-				? '🪐'
-				: '🌑';
-	parentBody.innerText = `${parentType} ${host.name}`;
-	//#endregion
+	renderMeasurements(section, axis, body.orbit.e, period);
+	const speed = 2 * Math.PI * axis.as(T.units.Dist.km) / period.as(T.units.Time.s);
+	orbitField(section, 'speed').textContent = `${speed.toFixed(2)} km/s`;
+	orbitField(section, 'inclination').textContent = formatAngle(body.orbit.i);
+	orbitField(section, 'retrograde').textContent = body instanceof T.Planet && body.genData?.retrograde ? 'Yes' : 'No';
+	orbitField(section, 'arg-of-periapsis').textContent = formatAngle(body.orbit.w);
+	orbitField(section, 'long-asc-node').textContent = formatAngle(body.orbit.Omega);
+	return section;
+}
 
-	//#region | Orbital period
-	const orbitalPeriodValue = orbit.querySelector('#orbitalPeriodValue');
-	const orbitalPeriodUnit = orbit.querySelector('#orbitalPeriodUnit');
-	const orbitalPeriodFit = utils.getFittingValue(
-		body.orbitalPeriod,
-		T.units.Time.s,
-		[
-			T.units.Time.h, 
-			T.units.Time.d, 
-			T.units.Time.y
-		],
-		0.9
-	);
-	orbitalPeriodValue.innerText = orbitalPeriodFit.value.toFixed(2);
-	orbitalPeriodUnit.innerText = orbitalPeriodFit.unit;
-	//#endregion
-
-	//#region | Mean orbital speed
-	const orbitalSpeed = orbit.querySelector('#orbitalSpeed');
-	orbitalSpeed.innerText = body.orbitalSpeed.as(T.units.Spd.km_s).toFixed(2) + ' km/s';
-	//#endregion
-
-	//#region | Semi-major axis
-	const smaValue = orbit.querySelector('#smaValue');
-	const smaUnit = orbit.querySelector('#smaUnit');
-	const smaFit = utils.getFittingValue(
-		body.sma,
-		T.units.Dist.m,
-		[
-			T.units.Dist.km, 
-			T.units.Dist.AU, 
-			T.units.Dist.ly
-		],
-	);
-	smaValue.innerText = smaFit.value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-	smaUnit.innerText = smaFit.unit;
-	//#endregion
-
-	//#region | Periapsis
-	const periapsisValue = orbit.querySelector('#periapsisValue');
-	const periapsisUnit = orbit.querySelector('#periapsisUnit');
-	const periapsisFit = utils.getFittingValue(
-		new T.Value(body.sma.value * (1 - body.orbit.e), body.sma.unit),
-		T.units.Dist.m,
-		[
-			T.units.Dist.km, 
-			T.units.Dist.AU, 
-			T.units.Dist.ly
-		],
-	);
-	periapsisValue.innerText = periapsisFit.value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-	periapsisUnit.innerText = periapsisFit.unit;
-	//#endregion
-
-	//#region | Apoapsis
-	const apoapsisValue = orbit.querySelector('#apoapsisValue');
-	const apoapsisUnit = orbit.querySelector('#apoapsisUnit');
-	const apoapsisFit = utils.getFittingValue(
-		new T.Value(body.sma.value * (1 + body.orbit.e), body.sma.unit),
-		T.units.Dist.m,
-		[
-			T.units.Dist.km, 
-			T.units.Dist.AU, 
-			T.units.Dist.ly
-		],
-	);
-	apoapsisValue.innerText = apoapsisFit.value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-	apoapsisUnit.innerText = apoapsisFit.unit;
-	//#endregion
-
-	//#region | Eccentricity
-	const eccentricity = orbit.querySelector('#eccentricity');
-	eccentricity.innerText = body.orbit.e.toPrecision(2);
-	//#endregion
-
-	//#region | Inclination
-	const inclination = orbit.querySelector('#inclination');
-	if (inclination) {
-		inclination.innerText = utils.radToDeg(body.orbit.i).toFixed(2) + '°';
-	}
-	//#endregion
-
-	//#region | Retrograde orbit
-	const retrogradeOrbit = orbit.querySelector('#retrogradeOrbit');
-	retrogradeOrbit.innerText = body instanceof T.Planet
-		? body.genData.retrograde
-			? 'Yes'
-			: 'No'
-		: 'No';
-	//#endregion
-
-	//#region | Arg. of periapsis
-	const argOfPeriapsis = orbit.querySelector('#argOfPeriapsis');
-	argOfPeriapsis.innerText = utils.radToDeg(body.orbit.w).toFixed(2) + '°';
-	//#endregion
-
-	//#region | Long. of asc. node
-	const longAscNode = orbit.querySelector('#longAscNode');
-	if (longAscNode) {
-		longAscNode.innerText = utils.radToDeg(body.orbit.Omega).toFixed(2) + '°';
-	}
-	//#endregion
-	
-	// ---
-
-	return orbit;
+export function generateMutualOrbitSection(binary) {
+	const section = cloneOrbitSection();
+	const component = binary.primary;
+	section.querySelector('summary').textContent = 'Mutual orbit';
+	orbitField(section, 'identity').remove();
+	orbitField(section, 'orientation').remove();
+	orbitField(section, 'speed-row').remove();
+	orbitField(section, 'axis-label').textContent = 'Relative semi-major axis';
+	orbitField(section, 'periapsis-label').textContent = 'Closest separation';
+	orbitField(section, 'apoapsis-label').textContent = 'Farthest separation';
+	renderMeasurements(section, component.sma, component.orbit.e, getOrbitalPeriod(component));
+	return section;
 }

@@ -1,7 +1,7 @@
 import * as T from "../../data/types.js";
 import { getPlanetTemperatureCategory } from "../../generators/planet-gen.js";
 import { getEyeballOcean, getOceanSurfaceCoverage } from "../../generators/terrestrial/ocean.js";
-import { isMoon } from "./body-role.js";
+import { getBinaryCompanion, isMoon } from "./body-role.js";
 
 const planetLabels = new Map([
 	[T.planetTypes.Terrestrial, 'terrestrial planet'],
@@ -39,9 +39,9 @@ const lifeOrigins = new Map([
 function describeOrbit(body) {
 	const host = body.parentBody;
 	if (host instanceof T.Binary) {
-		if (host.primary === body || host.secondary === body) {
-			const companion = host.primary === body ? host.secondary : host.primary;
-			return companion?.name ? ` in a binary with ${companion.name}` : ' in a binary';
+		const companion = getBinaryCompanion(body);
+		if (companion) {
+			return companion.name ? ` in a binary with ${companion.name}` : ' in a binary';
 		}
 		if (host.primary?.name && host.secondary?.name)
 			return ` orbiting both ${host.primary.name} and ${host.secondary.name}`;

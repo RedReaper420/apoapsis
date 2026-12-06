@@ -1,9 +1,17 @@
 import * as T from '../../data/types.js';
 
+export function getBinaryCompanion(body) {
+	const host = body.parentBody;
+	if (!(host instanceof T.Binary)) return null;
+	if (host.primary === body) return host.secondary;
+	if (host.secondary === body) return host.primary;
+	return null;
+}
+
 export function isMoon(body) {
 	const host = body.parentBody;
 	return body instanceof T.Planet && (host instanceof T.Planet ||
-		(host instanceof T.BinaryPlanet && host.primary !== body && host.secondary !== body));
+		(host instanceof T.BinaryPlanet && !getBinaryCompanion(body)));
 }
 
 export function getBodyRole(body) {
