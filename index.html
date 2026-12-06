@@ -33,7 +33,11 @@
 					name="systemLoader"
 					accept="application/json"
 				/>
-				<button type="button" class="toggle" name="sideView" aria-pressed="false" aria-controls="schematic-view">Side view</button>
+				<div class="group" role="group" aria-label="System view">
+					<button type="button" class="toggle on" name="normalView" data-view="normal" aria-pressed="true" aria-controls="simCanvas">Normal view</button>
+					<button type="button" class="toggle" name="topDownView" data-view="top-down" aria-pressed="false" aria-controls="simCanvas">Top-down view</button>
+					<button type="button" class="toggle" name="sideView" data-view="side" aria-pressed="false" aria-controls="schematic-view">Schematic view</button>
+				</div>
 			</div>
 		</div>
 		<div class="ui bar top right small">
@@ -245,7 +249,7 @@
 	<canvas id="simCanvas"></canvas>
 	<canvas id="hudCanvas"></canvas>
 	<template id="schematic-template">
-		<section class="schematic-view" aria-label="System side view">
+		<section class="schematic-view" aria-label="System schematic">
 			<p class="schematic-scale">Sizes and distances are schematic</p>
 			<div class="schematic-scroll" tabindex="0" role="region" aria-label="System layout">
 				<div class="schematic-viewport">

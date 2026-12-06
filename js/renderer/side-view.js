@@ -281,7 +281,7 @@ function renderChart(chart, system, makeMarker) {
 export function createReportSchematic(system) {
 	const template = document.getElementById('schematic-template');
 	const view = template.content.firstElementChild.cloneNode(true);
-	view.prepend(createElement('h2', 'schematic-report-title', 'System side view'));
+	view.prepend(createElement('h2', 'schematic-report-title', 'System schematic'));
 	renderChart(view.querySelector('.schematic-chart'), system, (body, compact) => {
 		const link = createMarker('a', body, compact);
 		link.href = `#${encodeURIComponent(body.sim.navMark.dataset.id)}`;

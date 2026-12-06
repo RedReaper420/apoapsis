@@ -218,6 +218,7 @@ function updateDrawTrailsButtonIcon(button) {
 	}
 }
 
+const viewButtons = document.querySelectorAll('button[data-view]');
 const buttons = Array.from(document.getElementsByTagName('button'));
 buttons.forEach(button => {
 	if (Object.hasOwn(simToggleDefaults, button.name)) {
@@ -245,6 +246,16 @@ function handleButtonClick(button) {
 	if (!(button instanceof HTMLButtonElement))
 		return;
 
+	if (button.dataset.view) {
+		for (const viewButton of viewButtons) {
+			const active = viewButton === button;
+			viewButton.classList.toggle('on', active);
+			viewButton.setAttribute('aria-pressed', String(active));
+		}
+		eventBus.emit(events.UI.ViewModeChange, { value: button.dataset.view });
+		return;
+	}
+
 	if (button.classList.contains('toggle'))
 		button.classList.toggle('on');
 	else if (button.classList.contains('multitoggle'))
@@ -261,13 +272,6 @@ function handleButtonClick(button) {
 			break;
 		}
 
-		case 'sideView': {
-			const active = button.classList.contains('on');
-			button.setAttribute('aria-pressed', String(active));
-			eventBus.emit(events.UI.SideViewToggle, { value: active });
-			break;
-		}
-		
 		case 'settings': {
 			const settings = document.getElementById('generatorSettings');
 			settings.classList.toggle('open');

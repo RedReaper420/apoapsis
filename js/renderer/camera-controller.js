@@ -20,9 +20,6 @@ export default class CameraController {
 		this.targetAzimuth = 0;
 		this.targetElevation = 0.48;
 
-		this.savedAzimuth = 0;
-		this.savedElevation = 0.48;
-
 		this.is3D = true;
 
 		this.right = new THREE.Vector3(1, 0, 0);
@@ -49,19 +46,6 @@ export default class CameraController {
 
 	set3DMode(enabled) {
 		this.is3D = enabled;
-
-		if (!enabled) {
-			this.savedAzimuth = this.targetAzimuth;
-			this.savedElevation = this.targetElevation;
-			this.targetAzimuth = 0;
-			this.targetElevation = Math.PI / 2;
-		} else {
-			if (Math.abs(this.targetElevation - Math.PI / 2) < 0.05) {
-				this.targetElevation = Math.abs(this.savedElevation - Math.PI / 2) < 0.05
-					? 0.48
-					: this.savedElevation;
-			}
-		}
 	}
 
 	addAzimuthImmediate(deltaRad) {
@@ -70,6 +54,8 @@ export default class CameraController {
 	}
 
 	rotate(deltaX, deltaY) {
+		if (!this.is3D) return;
+
 		const sensitivity = 0.0055;
 		this.targetAzimuth -= deltaX * sensitivity;
 		this.targetElevation = utils.clamp(
@@ -102,8 +88,8 @@ export default class CameraController {
 
 		const dist = this.cameraDistance;
 
-		const cosPhi = Math.cos(this.elevation);
-		const sinPhi = Math.sin(this.elevation);
+		const cosPhi = this.is3D ? Math.cos(this.elevation) : 0;
+		const sinPhi = this.is3D ? Math.sin(this.elevation) : 1;
 		const cosTheta = Math.cos(this.azimuth);
 		const sinTheta = Math.sin(this.azimuth);
 

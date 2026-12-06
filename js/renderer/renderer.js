@@ -71,7 +71,6 @@ class Renderer {
 		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		this.cameraPositionTransition = 0;
 
-		this.systemBroadViewScale = 1;
 		this.metersPerPixel = 1;
 		this.targetMetersPerPixel = 1;
 
@@ -83,7 +82,6 @@ class Renderer {
 		this.lastDragX = 0;
 		this.lastDragY = 0;
 		this.pointerDragDistance = 0;
-		this.lastPointerWasTouch = false;
 
 		this.trackedBody = null;
 		this.hoverThreshold = 30;
@@ -95,7 +93,6 @@ class Renderer {
 		this.idleMax = 1.0;
 		this.settingsOpen = false;
 
-		this.setting_camera3D = consts.UI_SIM_CAMERA_3D_VAL_DEF;
 		this.setting_surfaceLock = consts.UI_SIM_SURFACE_LOCK_VAL_DEF;
 		this.setting_enableLighting = consts.UI_SIM_ENABLE_LIGHTING_VAL_DEF;
 		this.setting_applyHDR = consts.UI_SIM_APPLY_HDR_VAL_DEF;
@@ -131,15 +128,17 @@ class Renderer {
 		this.touchStartDist = 0;
 		this.touchPrevX = 0;
 		this.touchPrevY = 0;
+		this.touchTapPending = false;
 		this.canvas.addEventListener('touchstart', (e) => this.handleTouchStart(e), { passive: false });
 		this.canvas.addEventListener('touchmove', (e) => this.handleTouchMove(e), { passive: false });
 		this.canvas.addEventListener('touchend', (e) => this.handleTouchEnd(e));
+		this.canvas.addEventListener('touchcancel', (e) => this.handleTouchEnd(e));
 
 		eventBus.on(events.UI.SettingToggle, (cb) => {
 			this[cb.setting] = cb.value;
 		});
 		eventBus.on(events.UI.SettingsOverlayToggle, (cb) => { this.settingsOpen = cb.value; });
-		eventBus.on(events.UI.SideViewToggle, (cb) => { this.setSideView(cb.value); });
+		eventBus.on(events.UI.ViewModeChange, (cb) => { this.setViewMode(cb.value); });
 
 		this.bodyListElement = document.getElementById('bodyList');
 		this.bodyListElement.addEventListener('click', (e) => {
@@ -239,29 +238,22 @@ class Renderer {
 		this.currentSystem = system;
 		this.bodyList.length = 0;
 		this.selectBody(null);
-		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		window.apoapsis_system = this.currentSystem;
 
-		// Recursive function that calculates the system's radius
 		const scan = (body) => {
-			let sma_max = 0;
+			let radius = body.radius.as(T.units.Dist.m);
+			const children = body instanceof T.Binary
+				? [body.primary, body.secondary, ...body.bodies]
+				: body.bodies;
 
-			let pair_max = 0;
-			if (body instanceof T.BinaryStar) {
-				const sma_1 = scan(body.primary);
-				const sma_2 = scan(body.secondary);
-				pair_max = body.primary.sma.as(T.units.Dist.m) + Math.max(sma_1, sma_2);
+			// Each orbit stores its distance from its parent, including binary barycenters.
+			for (const child of children) {
+				const { a, e } = child.orbit;
+				radius = Math.max(radius, a * (1 + e) + scan(child));
 			}
 
-			let local_max = 0;
-			for (const child in body.bodies) {
-				let childSma = body.bodies[child].sma.as(T.units.Dist.m) + scan(body.bodies[child]);
-				if (childSma > local_max) local_max = childSma;
-			}
-
-			sma_max = Math.max(pair_max, local_max);
-			body.systemRadius = sma_max;
-			return sma_max;
+			body.systemRadius = radius;
+			return radius;
 		};
 
 		// Setting the system's total radius
@@ -269,8 +261,6 @@ class Renderer {
 		this.systemMaxRadius = Math.max(minRadius, scan(this.currentSystem.bodies[0]));
 
 		// Setting the scale
-		const minScreenDimension = Math.min(this.screenWidth, this.screenHeight);
-		this.systemBroadViewScale = (this.systemMaxRadius * 2 * 1.25) / minScreenDimension;
 		this.targetMetersPerPixel = this.systemBroadViewScale;
 		this.metersPerPixel = this.systemBroadViewScale;
 
@@ -451,8 +441,16 @@ class Renderer {
 		}
 	}
 
+	getFramingScale(radius) {
+		const minScreenDim = Math.max(1, Math.min(this.screenWidth, this.screenHeight));
+		return (2 * radius * 1.25) / minScreenDim;
+	}
+
+	get systemBroadViewScale() {
+		return this.currentSystem ? this.getFramingScale(this.systemMaxRadius) : 1;
+	}
+
 	onMouseDown(e) {
-		this.lastPointerWasTouch = false;
 		if (e.button === 0 || e.button === 2) {
 			this.isDragging = true;
 			this.dragButton = e.button;
@@ -476,11 +474,6 @@ class Renderer {
 		this.lastDragY = e.clientY;
 		this.pointerDragDistance += Math.hypot(dx, dy);
 
-		// Dragging with either LMB (0) or RMB (2) rotates the 3D camera angle
-		if (!this.setting_camera3D) {
-			this.setting_camera3D = true;
-			this.cameraController.set3DMode(true);
-		}
 		this.cameraController.rotate(dx, dy);
 	}
 
@@ -508,41 +501,31 @@ class Renderer {
 		return clickedBody;
 	}
 
-	enterStrategicMode() {
-		this.cameraPositionTransition = 0;
-		this.selectBody(null);
-		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
+	focusParentSystem() {
+		if (!this.currentSystem) return;
 
-		this.setting_camera3D = false;
-		this.cameraController.set3DMode(false);
-		this.targetMetersPerPixel = this.systemBroadViewScale;
+		const parent = this.trackedBody?.parentBody ?? null;
+		this.selectBody(parent);
+		this.targetMetersPerPixel = parent
+			? this.getFramingScale(parent.systemRadius)
+			: this.systemBroadViewScale;
 	}
 
 	handleClick(e) {
-		if (this.pointerDragDistance > 5) {
-			this.pointerDragDistance = 0;
-			return;
-		}
+		if (this.pointerDragDistance > 5) return;
 
-		const clickedBody = this.findBodyAtScreen(e.clientX, e.clientY);
-
-		if (clickedBody) {
-			this.focusOnBody(clickedBody, false);
-		}
-		else if (this.lastPointerWasTouch) {
-			// Tapping on empty space on touchscreen switches to strategic mode
-			this.enterStrategicMode();
-		}
+		this.focusOnBody(this.findBodyAtScreen(e.clientX, e.clientY));
 	}
 
 	handleDoubleClick(e) {
-		if (e.button !== 0) return;
+		if (e.button !== 0 || this.pointerDragDistance > 5) return;
 
-		const clickedBody = this.findBodyAtScreen(e.clientX, e.clientY);
-		if (!clickedBody) {
-			// Double LMB click on empty space switches to strategic mode
-			this.enterStrategicMode();
-		}
+		if (!this.findBodyAtScreen(e.clientX, e.clientY)) this.focusParentSystem();
+	}
+
+	setViewMode(mode) {
+		if (mode !== 'side') this.cameraController.set3DMode(mode === 'normal');
+		this.setSideView(mode === 'side');
 	}
 
 	setSideView(active) {
@@ -550,7 +533,7 @@ class Renderer {
 
 		this.isDragging = false;
 		this.pointerDragDistance = 0;
-		this.lastPointerWasTouch = false;
+		this.touchTapPending = false;
 		this.touchStartDist = 0;
 		this.cursorX = Infinity;
 		this.cursorY = Infinity;
@@ -566,6 +549,8 @@ class Renderer {
 	}
 
 	selectBody(body) {
+		this.cameraPositionTransition = 0;
+		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
 		this.trackedBody?.sim.navMark.classList.remove('active');
 		this.trackedBody = body;
 		if (body) {
@@ -581,11 +566,6 @@ class Renderer {
 		if (!body) return;
 		const sideViewActive = this.sideView.active;
 		const isAlreadyFocused = (this.trackedBody === body);
-
-		this.cameraPositionTransition = 0;
-		this.cameraDragOffset = { x: 0, y: 0, z: 0 };
-		this.setting_camera3D = true;
-		this.cameraController.set3DMode(true);
 
 		const minScreenDim = Math.max(1, Math.min(this.screenWidth, this.screenHeight));
 		const radius = body instanceof T.Binary
@@ -656,14 +636,14 @@ class Renderer {
 	}
 
 	handleTouchStart(e) {
+		e.preventDefault();
 		this.idle = 0;
-		this.lastPointerWasTouch = true;
-		if (e.touches.length === 1) {
+		this.touchTapPending = e.touches.length === 1;
+		if (this.touchTapPending) {
 			this.touchPrevX = e.touches[0].clientX;
 			this.touchPrevY = e.touches[0].clientY;
 			this.pointerDragDistance = 0;
 		} else if (e.touches.length === 2) {
-			e.preventDefault();
 			this.touchStartDist = this.getTouchDistance(e);
 		}
 	}
@@ -679,10 +659,6 @@ class Renderer {
 			this.touchPrevY = y;
 			this.pointerDragDistance += Math.hypot(dx, dy);
 
-			if (!this.setting_camera3D) {
-				this.setting_camera3D = true;
-				this.cameraController.set3DMode(true);
-			}
 			this.cameraController.rotate(dx, dy);
 		} else if (e.touches.length === 2) {
 			e.preventDefault();
@@ -702,8 +678,20 @@ class Renderer {
 	}
 
 	handleTouchEnd(e) {
+		if (e.type === 'touchend' && this.touchTapPending && this.pointerDragDistance <= 5) {
+			const { clientX, clientY } = e.changedTouches[0];
+			const body = this.findBodyAtScreen(clientX, clientY);
+			if (body) this.focusOnBody(body);
+			else this.focusParentSystem();
+		}
+
+		this.touchTapPending = false;
 		if (e.touches.length < 2) {
 			this.touchStartDist = 0;
+		}
+		if (e.touches.length === 1) {
+			this.touchPrevX = e.touches[0].clientX;
+			this.touchPrevY = e.touches[0].clientY;
 		}
 	}
 	

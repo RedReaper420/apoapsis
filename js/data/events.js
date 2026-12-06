@@ -60,7 +60,7 @@ const events = Object.freeze({
 	UI: Object.freeze({
 		ButtonClick:	'ui_button_click',
 		SettingToggle:	'ui_setting_toggle',
-		SideViewToggle: 'ui_side_view_toggle',
+		ViewModeChange: 'ui_view_mode_change',
 		SettingsOverlayToggle: 'ui_settings_overlay_toggle',
 	}),
 });
