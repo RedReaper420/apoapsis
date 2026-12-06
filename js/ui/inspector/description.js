@@ -1,6 +1,7 @@
 import * as T from "../../data/types.js";
 import { getPlanetTemperatureCategory } from "../../generators/planet-gen.js";
-import { getEyeballOcean } from "../../generators/terrestrial/ocean.js";
+import { getEyeballOcean, getOceanSurfaceCoverage } from "../../generators/terrestrial/ocean.js";
+import { isMoon } from "./body-role.js";
 
 const planetLabels = new Map([
 	[T.planetTypes.Terrestrial, 'terrestrial planet'],
@@ -28,11 +29,11 @@ const lifeStages = [
 ];
 
 const lifeOrigins = new Map([
-	[T.lifeHabitats.SubglacialOcean, 'in an ocean beneath the ice'],
-	[T.lifeHabitats.WarmSideWater, 'in liquid water on the warmer side'],
-	[T.lifeHabitats.SurfaceWater, 'in surface water'],
-	[T.lifeHabitats.SurfaceAmmoniaWater, 'in a surface ocean of ammonia and water'],
-	[T.lifeHabitats.SurfaceMethane, 'in a surface methane ocean']
+	[T.lifeHabitats.SubglacialOcean, 'an ocean beneath the ice'],
+	[T.lifeHabitats.WarmSideWater, 'liquid water on the warmer side'],
+	[T.lifeHabitats.SurfaceWater, 'surface water'],
+	[T.lifeHabitats.SurfaceAmmoniaWater, 'a surface ocean of ammonia and water'],
+	[T.lifeHabitats.SurfaceMethane, 'a surface methane ocean']
 ]);
 
 function describeOrbit(body) {
@@ -61,16 +62,20 @@ function getLifeStage(planet) {
 		return lifeStages[planet.life];
 }
 
+export function getLifeOrigin(planet) {
+	if (getLifeStage(planet)) return lifeOrigins.get(planet.lifeOriginHabitat);
+}
+
 function describeLife(planet, worldLabel = '') {
 	const stage = getLifeStage(planet);
 	if (!stage) return '';
 	const location = worldLabel ? ` on ${worldLabel} ${planet.name}` : '';
 	const statement = `The model predicts ${stage}${location}`;
-	const origin = lifeOrigins.get(planet.lifeOriginHabitat);
+	const origin = getLifeOrigin(planet);
 	if (!origin) return `${statement}.`;
-	if (planet.life === 1) return `${statement} ${origin}.`;
-	if (planet.life === 2) return `The model predicts that microbial life${location} first arose ${origin}.`;
-	return `${statement}. Life first arose ${origin}.`;
+	if (planet.life === 1) return `${statement} in ${origin}.`;
+	if (planet.life === 2) return `The model predicts that microbial life${location} first arose in ${origin}.`;
+	return `${statement}. Life first arose in ${origin}.`;
 }
 
 function highlightLivingWorld(worlds, worldLabel) {
@@ -83,26 +88,25 @@ function highlightLivingWorld(worlds, worldLabel) {
 }
 
 function describeSurface(planet, eyeball) {
+	const { liquid, ice } = getOceanSurfaceCoverage(planet, eyeball);
 	if (eyeball?.lavaClimate) return 'Molten rock pools on its hottest side.';
 	const localLiquid = surfaceLiquids.get(eyeball?.liquidName);
-	if (eyeball?.hasLiquid && localLiquid) {
-		return eyeball.hasIce
+	if (eyeball && liquid > 0 && localLiquid) {
+		return ice > 0
 			? `Its warmer regions have ${localLiquid}, while ice persists in colder areas.`
 			: `Parts of its surface have ${localLiquid}.`;
 	}
 	if (eyeball?.canVaporize) return 'Surface volatiles evaporate in its hottest regions.';
 
-	const cover = planet.oceanCover;
-	if (!(cover > 0 && cover <= 1)) return '';
 	if (planet.ocean === 'Water (frozen)') {
-		if (cover === 1) return 'Water ice covers its entire surface.';
-		if (cover >= 0.95) return 'Water ice covers nearly the entire surface.';
-		return 'Water ice covers part of its surface.';
+		if (ice === 1) return 'Water ice covers its entire surface.';
+		if (ice >= 0.95) return 'Water ice covers nearly the entire surface.';
+		return ice > 0 ? 'Water ice covers part of its surface.' : '';
 	}
-	if (planet.ocean === 'Water' && cover >= 0.05)
-		return `An ocean of liquid water covers about ${Math.round(cover * 100)}% of its surface.`;
-	const liquid = surfaceLiquids.get(planet.ocean);
-	return liquid ? `Its surface has ${liquid}.` : '';
+	if (planet.ocean === 'Water' && liquid >= 0.05)
+		return `An ocean of liquid water covers about ${Math.round(liquid * 100)}% of its surface.`;
+	const surfaceLiquid = surfaceLiquids.get(planet.ocean);
+	return liquid > 0 && surfaceLiquid ? `Its surface has ${surfaceLiquid}.` : '';
 }
 
 function describeSatellites(planet, moons) {
@@ -124,8 +128,7 @@ function describeAtmosphere(planet) {
 
 function describePlanet(planet) {
 	const terrestrial = planet.type === T.planetTypes.Terrestrial;
-	const moon = planet.parentBody instanceof T.Planet ||
-		(planet.parentBody instanceof T.BinaryPlanet && planet.parentBody.primary !== planet && planet.parentBody.secondary !== planet);
+	const moon = isMoon(planet);
 	const core = planet.core?.composition;
 	let label = moon ? 'moon' : planetLabels.get(planet.type) ?? 'planet';
 	if (!moon && terrestrial && core && core.rock > core.ice && core.rock > core.iron)

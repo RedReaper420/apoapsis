@@ -269,6 +269,10 @@
 					<td>♋ Binary barycenter</td>
 				</tr>
 				<tr>
+					<th>Role</th>
+					<td id="bodyRole"></td>
+				</tr>
+				<tr>
 					<th>Body 1</th>
 					<td><span id="body1"></span></td>
 				</tr>
@@ -312,6 +316,10 @@
 				<tr>
 					<th>Body type</th>
 					<td><span id="bodyType"></span></td>
+				</tr>
+				<tr>
+					<th>Role</th>
+					<td id="bodyRole"></td>
 				</tr>
 				<tr>
 					<th>Spectral class</th>
@@ -430,6 +438,14 @@
 				<tr>
 					<th>Body type</th>
 					<td><span id="bodyType"></span></td>
+				</tr>
+				<tr>
+					<th>Role</th>
+					<td id="bodyRole"></td>
+				</tr>
+				<tr id="moonOriginRow">
+					<th>Origin</th>
+					<td id="moonOrigin"></td>
 				</tr>
 				<tr>
 					<th>Classification</th>
@@ -620,7 +636,7 @@
 		<div id="orbitPlaceholder"></div>
 
 		<details open><summary>Insolation</summary>
-			<table>
+			<table id="distanceInsolation">
 				<tr>
 					<th>Distance to a star</th>
 					<td><span id="starDistance"></span></td>
@@ -646,6 +662,19 @@
 					<td><span id="lightIntensity2"></span></td>
 				</tr>
 			</table>
+			<table id="fluxInsolation">
+				<tr>
+					<th colspan="2">Averaged over the surface and orbits</th>
+				</tr>
+				<tr>
+					<th>Incident stellar flux</th>
+					<td id="incidentStellarFlux"></td>
+				</tr>
+				<tr>
+					<th>Absorbed stellar flux</th>
+					<td id="absorbedStellarFlux"></td>
+				</tr>
+			</table>
 		</details>
 
 		<details open><summary>Surface & Climate</summary>
@@ -661,6 +690,10 @@
 				<tr id="intrinsicHeatRow">
 					<th>Intrinsic heat flux</th>
 					<td><span id="intrinsicHeat"></span></td>
+				</tr>
+				<tr id="tidalHeatRow">
+					<th>Tidal heat flux</th>
+					<td id="tidalHeat"></td>
 				</tr>
 				<tr>
 					<th>Surface temperature</th>
@@ -731,7 +764,7 @@
 					<td><span id="oceanSubstance"></span></td>
 				</tr>
 				<tr>
-					<th>Ocean cover</th>
+					<th>Liquid surface cover</th>
 					<td>
 						<span class="progressbar">
 							<span class="progressbar-fill" id="oceanCoverBar"></span>
@@ -740,7 +773,16 @@
 					</td>
 				</tr>
 				<tr>
-					<th>Ocean depth</th>
+					<th>Ice surface cover</th>
+					<td>
+						<span class="progressbar">
+							<span class="progressbar-fill" id="iceCoverBar"></span>
+						</span>
+						<span id="iceCover"></span>
+					</td>
+				</tr>
+				<tr>
+					<th id="oceanDepthLabel">Ocean depth</th>
 					<td><span id="oceanDepth"></span></td>
 				</tr>
 			</table>
@@ -799,22 +841,35 @@
 			</table>
 		</details>
 
+		<details open id="ringsSection"><summary>Rings</summary>
+			<table id="ringsTable"></table>
+		</details>
+
 		<details open><summary>History</summary>
 			<table id="history">
-				<tr>
-					<th>Age</th>
-					<td><span id="ageValue"></span> <span id="ageUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Giant impacts</th>
-					<td><span id="giantImpacts"></span></td>
-				</tr>
-				<tr id="ringsRadius"></tr>
-				<tr id="ringsMasses"></tr>
-				<tr id="magneticFieldLost"></tr>
-				<tr id="lifeHistory">
-					<th colspan="2">Life history</th>
-				</tr>
+				<tbody>
+					<tr>
+						<th>Age</th>
+						<td><span id="ageValue"></span> <span id="ageUnit"></span></td>
+					</tr>
+					<tr>
+						<th>Giant impacts</th>
+						<td><span id="giantImpacts"></span></td>
+					</tr>
+					<tr id="magneticFieldLostRow">
+						<th>Magnetic field lost</th>
+						<td id="magneticFieldLost"></td>
+					</tr>
+				</tbody>
+				<tbody id="lifeHistory">
+					<tr>
+						<th colspan="2">Life history</th>
+					</tr>
+					<tr id="lifeOriginRow">
+						<th>Origin of life</th>
+						<td id="lifeOrigin"></td>
+					</tr>
+				</tbody>
 			</table>
 		</details>
 	</template>

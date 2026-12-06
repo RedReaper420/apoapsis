@@ -2,6 +2,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
+import { getBodyRole } from "./body-role.js";
 import generateOrbitSection from "./orbit.js";
 
 /**
@@ -15,6 +16,8 @@ export default function generateBinaryProfile(body) {
 	const binary = document.importNode(template_binary.content, true);
 
 	//#region || GENERAL
+
+		binary.querySelector('#bodyRole').textContent = getBodyRole(body);
 
 		//#region | Bodies names & icons
 		const body1 = binary.querySelector('#body1');

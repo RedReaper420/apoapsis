@@ -2,6 +2,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
+import { getBodyRole } from "./body-role.js";
 import generateOrbitSection from "./orbit.js";
 
 /**
@@ -24,6 +25,7 @@ export default function generateStarProfile(body) {
 		//#region | Body type
 		const bodyType = star.querySelector('#bodyType');
 		bodyType.innerText = '☀️ Star';
+		star.querySelector('#bodyRole').textContent = getBodyRole(body);
 		//#endregion
 
 		//#region | Spectral class

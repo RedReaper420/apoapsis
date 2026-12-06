@@ -230,6 +230,32 @@ function getDaysideTemperatureLine(temperature, coldFourth, hotFourth) {
 	return fourth <= coldFourth ? -1 : (fourth - coldFourth) / (hotFourth - coldFourth);
 }
 
+/** Estimates liquid and ice cover as fractions of the entire surface. */
+export function getOceanSurfaceCoverage(planet, eyeball) {
+	if (eyeball?.lavaClimate) {
+		return { liquid: eyeball.lavaClimate.oceanCover, ice: 0 };
+	}
+	if (eyeball) {
+		// In the cosine coordinate equal widths have equal area. A negative phase line
+		// represents the whole sphere in the climate model, including its nightside.
+		const melt = eyeball.meltLine < 0 ? -1 : Math.min(1, eyeball.meltLine);
+		const vapor = eyeball.vaporLine < 0 ? -1 : Math.min(1, eyeball.vaporLine);
+		const terrain = eyeball.terrainCover;
+		const liquidBasin = (1 - terrain) * Math.max(0, vapor - Math.max(melt, eyeball.basinEdge)) / 2;
+		const liquid = terrain * Math.max(0, vapor - melt) / 2 + liquidBasin;
+		const frozenOcean = eyeball.hasIce ? terrain * (1 + Math.min(melt, vapor)) / 2 : 0;
+		const exposedSurface = 1 - terrain * (1 + vapor) / 2 - liquidBasin;
+		return { liquid, ice: frozenOcean + eyeball.waterIceCover * exposedSurface };
+	}
+
+	const cover = utils.clamp(planet.oceanCover ?? 0, 0, 1);
+	const frozen = planet.ocean?.endsWith(' (frozen)');
+	const liquid = frozen || planet.ocean === 'Dry' ? 0 : cover;
+	const waterIce = planet.surfaceIceCover ?? 0;
+	const ice = utils.clamp(frozen ? Math.max(cover, waterIce) : waterIce, 0, 1 - liquid);
+	return { liquid, ice };
+}
+
 /** @typedef {{ cold: number, hot: number }} DayNightTemperatureRange */
 /** @typedef {{ periapsis: DayNightTemperatureRange, apoapsis: DayNightTemperatureRange }} OrbitalTemperatureRanges */
 

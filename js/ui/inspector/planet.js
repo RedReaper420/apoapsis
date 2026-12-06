@@ -1,9 +1,12 @@
 
 import * as T from "../../data/types.js";
+import consts from "../../data/consts.js";
 import * as utils from "../../utils/utils.js";
-import { getEyeballOcean } from "../../generators/terrestrial/ocean.js";
+import { getEyeballOcean, getOceanSurfaceCoverage } from "../../generators/terrestrial/ocean.js";
 import { getVegetationColor } from "../../generators/terrestrial/terrestrial.js";
 
+import { getBodyRole, isMoon } from "./body-role.js";
+import { getLifeOrigin } from "./description.js";
 import generateOrbitSection from "./orbit.js";
 
 // Distant future messages
@@ -29,6 +32,9 @@ export default function generatePlanetProfile(body) {
 	const template_planet = document.getElementById('template_planet');
 	/** @type {Node} */
 	const planet = document.importNode(template_planet.content, true);
+	const moon = isMoon(body);
+	const isGiant = body.type !== T.planetTypes.Terrestrial;
+	const hasHeatBalance = isGiant && Number.isFinite(body.F_intrinsic);
 
 	//#region || GENERAL
 	
@@ -39,10 +45,18 @@ export default function generatePlanetProfile(body) {
 
 		//#region | Body type
 		const bodyType = planet.querySelector('#bodyType');
-		const icon = body.type !== T.planetTypes.Terrestrial
-			? '🪐'
-			: '🌑';
-		bodyType.innerText = `${icon} Planet / ${body.type}`;
+		bodyType.textContent = `${isGiant ? '🪐' : '🌑'} ${body.type}`;
+		planet.querySelector('#bodyRole').textContent = getBodyRole(body);
+		//#endregion
+
+		//#region | Moon origin
+		const moonOrigin = moon ? getMoonOrigin(body) : undefined;
+		if (moonOrigin) {
+			planet.querySelector('#moonOrigin').textContent = moonOrigin;
+		}
+		else {
+			planet.querySelector('#moonOriginRow').remove();
+		}
 		//#endregion
 
 		//#region | Classification
@@ -73,7 +87,7 @@ export default function generatePlanetProfile(body) {
 		const life = planet.querySelector('#life');
 		const getLifePrompt = (life) => {
 			switch (life) {
-				case 1: return 'Abiotic';
+				case 1: return 'Abiogenesis';
 				case 2: return 'Prokaryotic';
 				case 3: return 'Multicellular';
 				case 4: return 'Complex';
@@ -144,7 +158,7 @@ export default function generatePlanetProfile(body) {
 
 		//#region | Parent mass fraction
 		const parentMassFractionRow = planet.querySelector('#parentMassFractionRow');
-		if (body.genData.isMoon && (body.genData.moonType !== T.moonTypes.Binary)) {
+		if (moon) {
 			const parentMassFraction = planet.querySelector('#parentMassFraction');
 			const parentFraction = body.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
 			parentMassFraction.innerText = `${(parentFraction * 100).toPrecision(2)}% (1:${(1 / parentFraction).toFixed(1)})`;
@@ -329,11 +343,13 @@ export default function generatePlanetProfile(body) {
 		//#region | Synodic day
 		const synodicDayValue = planet.querySelector('#synodicDayValue');
 		const synodicDayUnit = planet.querySelector('#synodicDayUnit');
-		if (body.synodicDay.as(T.units.Time.y) <= 100) {
+		const synodicDay = body.synodicDay?.value;
+		if (Number.isFinite(synodicDay)) {
 			const synodicDayFit = utils.getFittingValue(
 				body.synodicDay,
 				T.units.Time.s,
 				[
+					T.units.Time.s,
 					T.units.Time.h, 
 					T.units.Time.d, 
 					T.units.Time.y
@@ -344,7 +360,7 @@ export default function generatePlanetProfile(body) {
 			synodicDayUnit.innerText = synodicDayFit.unit;
 		}
 		else {
-			synodicDayValue.innerText = 'Infinite';
+			synodicDayValue.textContent = synodicDay === Infinity ? 'Infinite' : 'Unavailable';
 			synodicDayUnit.remove();
 		}
 		//#endregion
@@ -418,41 +434,24 @@ export default function generatePlanetProfile(body) {
 
 	//#region || INSOLATION
 
-		//#region | Star distance
-		const starDistance = planet.querySelector('#starDistance');
-		starDistance.innerText = (body.genData.sma_norm * Math.sqrt(body.genData.parentStar.luminosity)).toPrecision(3) + ' AU';
-		//#endregion
-
-		//#region | Effective star distance
-		const starDistanceEff = planet.querySelector('#starDistanceEff');
-		starDistanceEff.innerText = (body.genData.sma_norm < 999 ? body.genData.sma_norm.toPrecision(3) : body.genData.sma_norm.toFixed(1)) + ' AU☉';
-		//#endregion
-
-		//#region | Light intensity
-		const lightIntensity = planet.querySelector('#lightIntensity');
-		const illumination = 1 / (body.genData.sma_norm ** 2) * 100;
-		lightIntensity.innerText = (illumination > 100 ? illumination.toFixed(1) : illumination.toPrecision(3)) + '%';
-		//#endregion
-
-		//#region | Second star insolation
-		const starDistance2 = planet.querySelector('#starDistance2');
-		const starDistanceEff2 = planet.querySelector('#starDistanceEff2');
-		const lightIntensity2 = planet.querySelector('#lightIntensity2');
-
-		if (body.genData.secondStar !== null) {
-			starDistance2.innerText = (body.genData.secondStarSmaNorm * Math.sqrt(body.genData.secondStar.luminosity)).toPrecision(3) + ' AU';
-
-			starDistanceEff2.innerText = (body.genData.secondStarSmaNorm < 999 ? body.genData.secondStarSmaNorm.toPrecision(3) : body.genData.secondStarSmaNorm.toFixed(1)) + ' AU☉';
-
-			const illumination2 = 1 / (body.genData.secondStarSmaNorm ** 2) * 100;
-			lightIntensity2.innerText = (illumination2 > 100 ? illumination2.toFixed(1) : illumination2.toPrecision(3)) + '%';
+		const incident = hasHeatBalance ? body.temperature_bb?.as(T.units.Temp.K) : undefined;
+		const absorbed = hasHeatBalance ? body.temperature_eq?.as(T.units.Temp.K) : undefined;
+		if (Number.isFinite(incident) && Number.isFinite(absorbed)) {
+			// These model temperatures encode the incident and absorbed surface-averaged fluxes.
+			planet.querySelector('#incidentStellarFlux').textContent = formatFlux(consts.PHY_SIGMA * incident ** 4);
+			planet.querySelector('#absorbedStellarFlux').textContent = formatFlux(consts.PHY_SIGMA * absorbed ** 4);
+			planet.querySelector('#distanceInsolation').remove();
 		}
 		else {
-			starDistance2.parentNode.parentNode.remove();
-			starDistanceEff2.parentNode.parentNode.remove();
-			lightIntensity2.parentNode.parentNode.remove();
+			planet.querySelector('#fluxInsolation').remove();
+			if (isGiant) {
+				planet.querySelector('#distanceInsolation').closest('details').querySelector('summary').textContent = 'Estimated insolation';
+			}
+			const { parentStar, sma_norm, secondStar, secondStarSmaNorm } = body.genData;
+			const hasPrimary = setDistanceInsolation(planet, '', parentStar, sma_norm);
+			const hasSecondary = setDistanceInsolation(planet, '2', secondStar, secondStarSmaNorm);
+			if (!hasPrimary && !hasSecondary) planet.querySelector('#distanceInsolation').closest('details').remove();
 		}
-		//#endregion
 
 	//#endregion
 
@@ -471,14 +470,22 @@ export default function generatePlanetProfile(body) {
 
 		//#region | Albedo
 		const albedo = planet.querySelector('#albedo');
-		const isGiant = body.type !== T.planetTypes.Terrestrial;
-		const hasHeatBalance = isGiant && Number.isFinite(body.F_intrinsic);
 		albedo.innerText = body.albedo.toPrecision(hasHeatBalance ? 3 : 2);
 		const intrinsicHeatRow = planet.querySelector('#intrinsicHeatRow');
 		if (hasHeatBalance) {
-			intrinsicHeatRow.querySelector('#intrinsicHeat').textContent = `${body.F_intrinsic.toPrecision(3)} W/m²`;
+			intrinsicHeatRow.querySelector('#intrinsicHeat').textContent = formatFlux(body.F_intrinsic);
 		} else {
 			intrinsicHeatRow.remove();
+		}
+		//#endregion
+
+		//#region | Tidal heat
+		const tidalHeat = body.F_tidal?.total;
+		if (Number.isFinite(tidalHeat) && (moon || tidalHeat > 0)) {
+			planet.querySelector('#tidalHeat').textContent = formatFlux(tidalHeat);
+		}
+		else {
+			planet.querySelector('#tidalHeatRow').remove();
 		}
 		//#endregion
 
@@ -536,16 +543,17 @@ export default function generatePlanetProfile(body) {
 	//#region || OCEAN
 
 		const oceanSection = planet.querySelector('#oceanSection');
-		if (body.type === T.planetTypes.Terrestrial) {
+		if (!isGiant) {
 			//#region | Ocean substance
 			const oceanSubstance = planet.querySelector('#oceanSubstance');
 			const eyeball = getEyeballOcean(body);
 			const lavaClimate = eyeball?.lavaClimate;
+			const { liquid, ice } = getOceanSurfaceCoverage(body, eyeball);
 			if (lavaClimate) {
 				oceanSubstance.innerText = 'Eyeball climate (lava, solid rock)';
 			} else if (eyeball) {
 				const phases = [];
-				if (eyeball.hasLiquid) phases.push(`liquid ${eyeball.liquidName.toLowerCase()}`);
+				if (liquid > 0) phases.push(`liquid ${eyeball.liquidName.toLowerCase()}`);
 				if (eyeball.hasIce) phases.push(eyeball.liquidName === 'Methane' ? 'methane ice' : 'ice');
 				if (eyeball.waterIceCover > 0) phases.push('water ice');
 				if (eyeball.canVaporize) phases.push(eyeball.waterIceCover > 0 ? 'evaporated methane' : 'dry basins');
@@ -555,20 +563,22 @@ export default function generatePlanetProfile(body) {
 			}
 			//#endregion
 
-			//#region | Ocean cover
-			const oceanCover = planet.querySelector('#oceanCover');
-			const oceanCoverBar = planet.querySelector('#oceanCoverBar');
-			const oceanCoverPercent = (lavaClimate?.oceanCover ?? eyeball?.inferredOcean?.oceanCover ?? body.oceanCover) * 100;
-			oceanCover.innerText = (oceanCoverPercent < 100 ? oceanCoverPercent.toPrecision(3) : oceanCoverPercent.toFixed(0)) + '%';
-			oceanCoverBar.style = `width: ${oceanCover.innerText};`;
+			//#region | Surface cover
+			planet.querySelector('#oceanCover').textContent = formatPercentage(liquid);
+			planet.querySelector('#oceanCoverBar').style.width = `${liquid * 100}%`;
+			planet.querySelector('#iceCover').textContent = formatPercentage(ice);
+			planet.querySelector('#iceCoverBar').style.width = `${ice * 100}%`;
 			//#endregion
 
 			//#region | Ocean depth
 			const oceanDepth = planet.querySelector('#oceanDepth');
-			if (lavaClimate) {
+			const oceanDepth_km = (eyeball?.inferredOcean?.oceanDepth ?? body.oceanDepth)?.as(T.units.Dist.km);
+			if (lavaClimate || liquid + ice === 0 || !(oceanDepth_km > 0)) {
 				oceanDepth.closest('tr').remove();
 			} else {
-				const oceanDepth_km = (eyeball?.inferredOcean?.oceanDepth ?? body.oceanDepth).as(T.units.Dist.km);
+				if (!eyeball && body.ocean?.endsWith(' (frozen)')) {
+					planet.querySelector('#oceanDepthLabel').textContent = 'Ice layer depth';
+				}
 				oceanDepth.innerText = (oceanDepth_km < 10 ? oceanDepth_km.toPrecision(2) : oceanDepth_km.toFixed(0)) + ' km';
 			}
 			//#endregion
@@ -582,7 +592,7 @@ export default function generatePlanetProfile(body) {
 	//#region || ATMOSPHERE
 	
 		const atmosphereSection = planet.querySelector('#atmosphereSection');
-		if (body.type === T.planetTypes.Terrestrial) {
+		if (!isGiant) {
 			if (body.atmosphere.pressure.value > 0) {
 				//#region | Atmosphere pressure
 				const atmospherePressureAtm = planet.querySelector('#atmospherePressureAtm');
@@ -611,7 +621,7 @@ export default function generatePlanetProfile(body) {
 				//#region | Atmosphere composition
 				const compositionAtmosphere = planet.querySelector('#compositionAtmosphere');
 				const tableHeader = document.createElement('tr');
-				tableHeader.innerHTML = '<th colspan="2">Atmosphere composition</th>';
+				tableHeader.innerHTML = '<th colspan="2">Atmosphere composition (mole fraction and partial pressure)</th>';
 				compositionAtmosphere.appendChild(tableHeader);
 
 				const compositionBarRow = document.createElement('tr');
@@ -627,10 +637,11 @@ export default function generatePlanetProfile(body) {
 				compositionBarCell.appendChild(compositionBar);
 
 				// Composition list generation
-				let gasCount = 0;
-				const gasesNumber = Object.keys(body.atmosphere.composition).length;
-				for (const gas in body.atmosphere.composition) {
-					const col = ((gasesNumber - gasCount) / gasesNumber * 360).toFixed(0);
+				const gases = Object.entries(body.atmosphere.composition)
+					.filter(([, fraction]) => fraction > 0 && fraction <= 1)
+					.sort((a, b) => b[1] - a[1]);
+				for (const [index, [gas, fraction]] of gases.entries()) {
+					const col = ((gases.length - index) / gases.length * 360).toFixed(0);
 
 					const row = document.createElement('tr');
 					row.style.backgroundColor = `hsl(${col}deg, 50%, 50%, 50%)`;
@@ -638,25 +649,21 @@ export default function generatePlanetProfile(body) {
 
 					const header = document.createElement('th');
 					row.appendChild(header);
-					const header_span = document.createElement('span');
-					header.appendChild(header_span);
+					header.textContent = gas;
 
 					const cell = document.createElement('td');
 					row.appendChild(cell);
-					const cell_span = document.createElement('span');
-					cell.appendChild(cell_span);
-					
-					header_span.innerText = gas;
-					const atmGasPercent = body.atmosphere.composition[gas] * 100;
-					cell_span.innerText = (atmGasPercent < 100 ? atmGasPercent.toPrecision(3) : atmGasPercent.toFixed(0)) + '%';
+					const partialPressure = pa * fraction;
+					const pressure = partialPressure >= 1000
+						? `${(partialPressure / 1000).toPrecision(3)} kPa`
+						: `${partialPressure.toPrecision(3)} Pa`;
+					cell.textContent = `${formatPercentage(fraction)} (${pressure})`;
 
 					const barComponent = document.createElement('span');
 					barComponent.classList.add('progressbar-fill');
-					barComponent.style.width = `${cell_span.innerText}`;
+					barComponent.style.width = `${fraction * 100}%`;
 					barComponent.style.backgroundColor = `hsl(${col}deg, 67%, 67%)`;
 					compositionBar.appendChild(barComponent);
-
-					gasCount++;
 				}
 
 				// Molar mass
@@ -702,6 +709,8 @@ export default function generatePlanetProfile(body) {
 
 	//#endregion
 
+	renderRings(planet, body.rings);
+
 	//#region || HISTORY
 
 		//#region | Age
@@ -727,136 +736,113 @@ export default function generatePlanetProfile(body) {
 		giantImpacts.innerText = body.genData.impacts || 0;
 		//#endregion
 
-		const ringsRadiusRow = planet.querySelector('#ringsRadius');
-		const ringsMassesRow = planet.querySelector('#ringsMasses');
-		if (body.rings.length > 0) {
-			//#region | Rings outer radius
-			const ringsRadiusHeader = document.createElement('th');
-				ringsRadiusHeader.innerText = 'Rings outer radius';
-			ringsRadiusRow.appendChild(ringsRadiusHeader);
-
-			const ringsRadiusCell = document.createElement('td');
-				let max = body.rings[0];
-				body.rings.forEach(ring => {
-					if (ring.outerRadius.as(T.units.Dist.km) > max.outerRadius.as(T.units.Dist.km))
-						max = ring;
-				});
-
-				const ringsRadius = max.outerRadius;
-				const ringsRadiusFit = utils.getFittingValue(
-					ringsRadius,
-					T.units.Dist.m,
-					[
-						T.units.Dist.km, 
-						T.units.Dist.AU, 
-						T.units.Dist.ly
-					],
-				);
-				const ringsRadiusValue = ringsRadiusFit.value.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
-				const ringsRadiusUnit = ringsRadiusFit.unit;
-
-				const ringsRadiusKm = ringsRadius.as(T.units.Dist.km).toExponential(3).replace('+','') + '  km';
-			
-				ringsRadiusCell.innerHTML = `<span class='tooltip'>${ringsRadiusValue} ${ringsRadiusUnit}<span class='tooltiptext'>${ringsRadiusKm}</span></span>`;
-			ringsRadiusRow.appendChild(ringsRadiusCell);
-			//#endregion
-
-			//#region | Rings masses
-			const ringsMassesHeader = document.createElement('th');
-				ringsMassesHeader.innerText = 'Rings from moons';
-			ringsMassesRow.appendChild(ringsMassesHeader);
-
-			const ringsMassesList = document.createElement('td');
-				const moonsMasses = [];
-				body.rings.forEach(ring => {
-					const moonMassFit = utils.getFittingValue(
-						ring.originMass,
-						T.units.Mass.kg,
-						[
-							T.units.Mass.M_Moon, 
-							T.units.Mass.M_Earth, 
-						],
-						0.1
-					);
-					const moonMassValue = moonMassFit.value.toPrecision(3);
-					const MoonMassUnit = moonMassFit.unit;
-
-					const moonMassKg = ring.originMass.as(T.units.Mass.kg).toExponential(3).replace('+','') + ' kg';
-					
-					moonsMasses.push(`<span class='tooltip'>${moonMassValue} ${MoonMassUnit}<span class='tooltiptext'>${moonMassKg}</span></span>`);
-				});
-				ringsMassesList.innerHTML += moonsMasses.join(', ');
-			ringsMassesRow.appendChild(ringsMassesList);
-			//#endregion
+		const magneticFieldLost = body.magnetosphereLost;
+		if (Number.isFinite(magneticFieldLost?.value)) {
+			const yearsAgo = body.age.as(T.units.Time.y) - magneticFieldLost.as(T.units.Time.y);
+			planet.querySelector('#magneticFieldLost').textContent = formatTimeAgo(yearsAgo, T.units.Time.y);
 		}
 		else {
-			ringsRadiusRow.remove();
-			ringsMassesRow.remove();
+			planet.querySelector('#magneticFieldLostRow').remove();
 		}
 
-		//#region | Magnetic field lost
-		const magneticFieldLost = planet.querySelector('#magneticFieldLost');
-		if (body.magnetosphereLost.value !== Infinity) {
-			const lossMomentFit = utils.getFittingValue(
-				new T.Value(body.age.as(T.units.Time.y) - body.magnetosphereLost.as(T.units.Time.y), T.units.Time.y),
-				T.units.Time.s,
-				[
-					T.units.Time.y, 
-					T.units.Time.My, 
-					T.units.Time.Gy,
-					T.units.Time.Ty
-				],
-				0.5
-			);
-			
-			magneticFieldLost.innerHTML = `
-				<th>Magnetic field lost</th>
-				<td>${lossMomentFit.value.toFixed(2)} ${lossMomentFit.unit} ago</td>
-			`;
-		}
-		else {
-			magneticFieldLost.remove();
-		}
-		//#endregion
-
-		//#region | Life history
-		const history = planet.querySelector('#history');
-		const lifeHistory = planet.querySelector('#lifeHistory');
-		if (body.lifeHistory.size > 0) {
-			for (const [stage, moment] of body.lifeHistory) {
-				const historyRow = document.createElement('tr');
-
-				const lifeStage = document.createElement('th');
-				lifeStage.innerText = stage;
-				historyRow.appendChild(lifeStage);
-
-				const timestamp = document.createElement('td');
-				const lifeEmergence = new T.Value(body.age.as(T.units.Time.My) - moment, T.units.Time.My);
-				const lifeEmergenceFit = utils.getFittingValue(
-					lifeEmergence,
-					T.units.Time.s,
-					[
-						T.units.Time.y, 
-						T.units.Time.My, 
-						T.units.Time.Gy,
-						T.units.Time.Ty
-					],
-					0.5
-				);
-				timestamp.innerText = `${lifeEmergenceFit.value.toFixed(2)} ${lifeEmergenceFit.unit} ago`;
-				historyRow.appendChild(timestamp);
-
-				history.appendChild(historyRow);
+		const lifeOrigin = getLifeOrigin(body);
+		const history = planet.querySelector('#lifeHistory');
+		if (lifeOrigin || body.lifeHistory?.size > 0) {
+			if (lifeOrigin) {
+				planet.querySelector('#lifeOrigin').textContent = lifeOrigin;
+			}
+			else {
+				planet.querySelector('#lifeOriginRow').remove();
+			}
+			const age_My = body.age.as(T.units.Time.My);
+			for (const [stage, moment] of body.lifeHistory ?? []) {
+				appendInfoRow(history, stage, formatTimeAgo(age_My - moment, T.units.Time.My));
 			}
 		}
 		else {
-			lifeHistory.remove();
+			history.remove();
 		}
-		//#endregion
 
 	//#endregion
 
 	// ---
 
 	return planet;
+}
+
+function getMoonOrigin(body) {
+	if (body.genData.moonType === T.moonTypes.Impact) return 'Impact debris';
+	if (body.genData.moonType === T.moonTypes.Regular) {
+		if (body.genData.retrograde) return 'Likely captured';
+		return body.parentBody instanceof T.BinaryPlanet ? 'Circumbinary disk' : 'Circumplanetary disk';
+	}
+}
+
+function setDistanceInsolation(profile, suffix, star, distance) {
+	const physical = profile.querySelector(`#starDistance${suffix}`);
+	const effective = profile.querySelector(`#starDistanceEff${suffix}`);
+	const intensity = profile.querySelector(`#lightIntensity${suffix}`);
+	if (!(star?.luminosity > 0 && distance > 0 && Number.isFinite(distance))) {
+		for (const cell of [physical, effective, intensity]) cell.closest('tr').remove();
+		return false;
+	}
+
+	physical.textContent = `${(distance * Math.sqrt(star.luminosity)).toPrecision(3)} AU`;
+	effective.textContent = `${distance < 999 ? distance.toPrecision(3) : distance.toFixed(1)} AU☉`;
+	const illumination = 100 / distance ** 2;
+	intensity.textContent = `${illumination > 100 ? illumination.toFixed(1) : illumination.toPrecision(3)}%`;
+	return true;
+}
+
+function formatFlux(flux) {
+	return `${Number(flux.toPrecision(3))} W/m²`;
+}
+
+function formatPercentage(fraction) {
+	return `${Number((fraction * 100).toPrecision(3))}%`;
+}
+
+function renderRings(profile, rings) {
+	const table = profile.querySelector('#ringsTable');
+	if (!rings?.length) {
+		profile.querySelector('#ringsSection').remove();
+		return;
+	}
+
+	for (const [index, ring] of rings.entries()) {
+		const group = table.createTBody();
+		if (rings.length > 1) {
+			const heading = document.createElement('th');
+			heading.colSpan = 2;
+			heading.textContent = `Ring ${index + 1}`;
+			group.insertRow().appendChild(heading);
+		}
+
+		const inner = ring.innerRadius.as(T.units.Dist.km).toLocaleString('en-US', { maximumFractionDigits: 2 });
+		const outer = ring.outerRadius.as(T.units.Dist.km).toLocaleString('en-US', { maximumFractionDigits: 2 });
+		appendInfoRow(group, 'Radial extent from center', `${inner}–${outer} km`);
+		if (Number.isFinite(ring.albedo)) appendInfoRow(group, 'Albedo', formatPercentage(ring.albedo));
+		if (Number.isFinite(ring.originMass?.value)) {
+			const mass = utils.getFittingValue(ring.originMass, T.units.Mass.kg, [T.units.Mass.M_Moon, T.units.Mass.M_Earth]);
+			appendInfoRow(group, 'Source material mass', `${mass.value.toPrecision(3)} ${mass.unit}`);
+		}
+	}
+}
+
+function appendInfoRow(section, label, value) {
+	const row = section.insertRow();
+	const heading = document.createElement('th');
+	heading.textContent = label;
+	row.appendChild(heading);
+	row.insertCell().textContent = value;
+}
+
+function formatTimeAgo(elapsed, elapsedUnit) {
+	const time = utils.getFittingValue(
+		new T.Value(elapsed, elapsedUnit),
+		T.units.Time.s,
+		[T.units.Time.y, T.units.Time.My, T.units.Time.Gy, T.units.Time.Ty],
+		0.5
+	);
+	return `${time.value.toFixed(2)} ${time.unit} ago`;
 }

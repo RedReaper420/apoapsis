@@ -7,7 +7,7 @@ import Toastify from '../dependencies/toastify-es.js';
 import { loadNumericSettings } from "./settings.js";
 import { saveDocument } from "./document.js";
 import "./script-selector.js";
-import * as T from "../data/types.js";
+import { deserializeSystem, serializeSystem } from "../data/system-json.js";
 import consts from "../data/consts.js";
 
 //#region | Toasts
@@ -123,24 +123,7 @@ systemLoader.addEventListener('change', async () => {
 		return;
 
 	try {
-		const data = await systemLoader.files[0].text();
-
-		const classMap = {
-			'Star': T.Star,
-			'Planet': T.Planet,
-			'BinaryStar': T.BinaryStar,
-			'BinaryPlanet': T.BinaryPlanet,
-			'Value': T.Value,
-		};
-
-		function reviver(key, value) {
-			if (value && typeof value === 'object' && value.$type && classMap[value.$type]) {
-				Object.setPrototypeOf(value, classMap[value.$type].prototype);
-			}
-			return value;
-		}
-
-		const loadedSystem = JSON.retrocycle(JSON.parse(data, reviver));
+		const loadedSystem = deserializeSystem(await systemLoader.files[0].text());
 		eventBus.emit(events.Generator.Generation.Completed, { data: loadedSystem });
 	}
 	catch (error) {
@@ -371,34 +354,7 @@ function saveSystem() {
 		return;
 	}
 	
-	// Making a copy of the generated system.
-	// Using decycle + retrocycle to get rid of circular references.
-	const systemSaved = JSON.retrocycle(JSON.parse(
-		JSON.stringify(JSON.decycle(window.apoapsis_system))
-	));
-	
-	// Deleting unnecessary properties
-	const optimize = (body) => {
-		delete body.planetEvolution;
-		delete body.sim;
-		delete body.systemRadius;
-		delete body.position;
-		delete body.renderer;
-
-		// ---
-
-		if (body.$type.includes('Binary')) {
-			optimize(body.primary);
-			optimize(body.secondary);
-		}
-		body.bodies.forEach(child => { 
-			optimize(child);
-		});
-	}
-	systemSaved.bodies.forEach(body => { optimize(body) });
-
-	// Saving the system into a file
-	const data = JSON.stringify(JSON.decycle(systemSaved), null, '\t');
+	const data = serializeSystem(window.apoapsis_system);
 	const blob = new Blob([data], { type: "application/json" });
 	
 	const timestamp = (new Date()).toISOString();

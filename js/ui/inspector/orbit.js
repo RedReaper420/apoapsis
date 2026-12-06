@@ -1,6 +1,7 @@
 
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
+import { isMoon } from "./body-role.js";
 
 /**
  * Generates orbit information section for the body inspector.
@@ -14,9 +15,13 @@ export default function generateOrbitSection(body) {
 
 	//#region | Parent body & barycenter
 	const parentBody = orbit.querySelector('#parentBody');
+	const parentBodyLabel = orbit.querySelector('#parentBodyLabel');
 	const binaryMassRatioRow = orbit.querySelector('#binaryMassRatioRow');
 
 	let host = body.parentBody;
+	if (isMoon(body)) {
+		parentBodyLabel.textContent = host instanceof T.BinaryPlanet ? 'Orbited pair' : 'Orbited body';
+	}
 	if (body.parentBody instanceof T.Binary) {
 		let isCircumbinary = true;
 		if (body.parentBody.primary === body) {
@@ -29,7 +34,6 @@ export default function generateOrbitSection(body) {
 		}
 
 		if (!isCircumbinary) {
-			const parentBodyLabel = orbit.querySelector('#parentBodyLabel');
 			parentBodyLabel.innerText = 'Binary companion';
 
 			const binaryMassRatio = orbit.querySelector('#binaryMassRatio');
