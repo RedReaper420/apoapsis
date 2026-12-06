@@ -1,5 +1,8 @@
 import * as T from './types.js';
 import { getBinaryCompanion, isMoon } from './body-role.js';
+import consts from './consts.js';
+import { getOrbitalPeriod, getOrbitalSemiMajorAxis } from './orbit-measurements.js';
+import { radToDeg } from '../utils/utils.js';
 import { getStellarOrbiter } from '../generators/giants/thermal.js';
 import { stellarSpectralClasses } from '../generators/star-gen.js';
 import { getEyeballOcean, getOceanSubstance, getOceanSurfaceCoverage, oceanSubstances } from '../generators/terrestrial/ocean.js';
@@ -25,6 +28,26 @@ export const hostOrbitTypes = new Map([
 	['binary', 'Around a stellar pair'],
 ]);
 
+export const parentBodyTypes = new Map([
+	['planet', 'Planet'],
+	['planetPair', 'Planet pair'],
+]);
+
+export const moonCountOperators = new Map([
+	['gte', 'At least'],
+	['eq', 'Exactly'],
+	['lte', 'At most'],
+]);
+export const defaultMoonCount = Object.freeze({ operator: 'gte', value: 1 });
+
+export function canFilterParent(target) {
+	return target === 'moon' || target === 'world';
+}
+
+export function canFilterCompanion(target) {
+	return target === 'binaryComponent' || target === 'world';
+}
+
 const comparisons = new Map([
 	['eq', { label: 'Is', test: (actual, value) => actual === value }],
 	['neq', { label: 'Is not', test: (actual, value) => actual !== value }],
@@ -34,6 +57,11 @@ const comparisons = new Map([
 ]);
 const numericOperators = ['gte', 'lte', 'between'];
 const yesNo = [[true, 'Yes'], [false, 'No']];
+const pressureUnits = [T.units.Press.bar, T.units.Press.atm, T.units.Press.Pa];
+const periodUnits = [T.units.Time.d, T.units.Time.h, T.units.Time.y, T.units.Time.s];
+const gasChoices = Object.keys(consts.PHY_MOLAR_MASSES)
+	.filter(gas => gas !== 'SiO2' && gas !== 'NaK') // Used for giant planet visuals.
+	.map(gas => [gas, gas]);
 
 function readSurfaceCoverage(body, phase) {
 	if (body.type !== T.planetTypes.Terrestrial || typeof body.ocean !== 'string') return undefined;
@@ -44,6 +72,21 @@ function readMagnetopauseKm(body) {
 	return body.magneticField > 0 ? body.magnetosphereRadius?.as(T.units.Dist.km) : undefined;
 }
 
+function readGasFraction(body, gas) {
+	const atmosphere = body.atmosphere;
+	if (body.type !== T.planetTypes.Terrestrial || !(atmosphere?.pressure?.value > 0) || !atmosphere.composition)
+		return undefined;
+	return atmosphere.composition[gas] ?? 0;
+}
+
+function readCompanionMassRatio(body) {
+	const companion = getBinaryCompanion(body);
+	if (!(companion instanceof T.Planet)) return undefined;
+	const mass = body.mass.as(T.units.Mass.kg);
+	const otherMass = companion.mass.as(T.units.Mass.kg);
+	return 100 * Math.min(mass, otherMass) / Math.max(mass, otherMass);
+}
+
 const fields = [
 	{
 		id: 'type', label: 'Planet type', planetary: true, operators: ['eq', 'neq'],
@@ -51,7 +94,7 @@ const fields = [
 		read: body => body.type,
 	},
 	{
-		id: 'mass', label: 'Mass', operators: numericOperators,
+		id: 'mass', label: 'Mass', planetPair: true, operators: numericOperators,
 		units: [T.units.Mass.M_Earth, T.units.Mass.M_Jupiter, T.units.Mass.M_Moon, T.units.Mass.M_Sun, T.units.Mass.kg],
 		starUnit: T.units.Mass.M_Sun,
 		read: (body, unit) => body.mass.as(unit),
@@ -88,8 +131,24 @@ const fields = [
 	},
 	{
 		id: 'surfacePressure', label: 'Surface pressure (terrestrial)', planetary: true, operators: numericOperators,
-		units: [T.units.Press.bar, T.units.Press.atm, T.units.Press.Pa],
+		units: pressureUnits,
 		read: (body, unit) => body.type === T.planetTypes.Terrestrial ? body.atmosphere?.pressure?.as(unit) : undefined,
+	},
+	{
+		id: 'gasFraction', label: 'Atmospheric gas (mol %)', planetary: true, operators: numericOperators,
+		gasChoices,
+		read: (body, unit, gas) => {
+			const fraction = readGasFraction(body, gas);
+			return fraction === undefined ? undefined : 100 * fraction;
+		},
+	},
+	{
+		id: 'gasPartialPressure', label: 'Gas partial pressure', planetary: true, operators: numericOperators,
+		gasChoices, units: pressureUnits,
+		read: (body, unit, gas) => {
+			const fraction = readGasFraction(body, gas);
+			return fraction === undefined ? undefined : body.atmosphere.pressure.as(unit) * fraction;
+		},
 	},
 	{
 		id: 'surfaceGravity', label: 'Surface gravity', planetary: true, operators: numericOperators,
@@ -130,13 +189,55 @@ const fields = [
 		},
 	},
 	{
-		id: 'eccentricity', label: 'Orbital eccentricity', operators: numericOperators,
+		id: 'eccentricity', label: 'Orbital eccentricity', planetPair: true, operators: numericOperators,
 		read: body => body.parentBody ? body.orbit.e : undefined,
+	},
+	{
+		id: 'orbitalPeriod', label: 'Orbital period', planetPair: true, operators: numericOperators,
+		units: periodUnits,
+		read: (body, unit) => body.parentBody ? getOrbitalPeriod(body).as(unit) : undefined,
+	},
+	{
+		id: 'semiMajorAxis', label: 'Orbital semi-major axis', planetPair: true, operators: numericOperators,
+		units: [T.units.Dist.AU, T.units.Dist.km],
+		read: (body, unit) => body.parentBody ? getOrbitalSemiMajorAxis(body).as(unit) : undefined,
+	},
+	{
+		id: 'inclination', label: 'Orbital inclination (°)', planetPair: true, operators: numericOperators,
+		read: body => body.parentBody ? radToDeg(body.orbit.i) : undefined,
 	},
 	{
 		id: 'retrograde', label: 'Retrograde orbit', planetary: true, operators: ['eq'],
 		choices: yesNo,
 		read: body => Boolean(body.genData?.retrograde),
+	},
+	{
+		id: 'rotationPeriod', label: 'Rotation period', operators: numericOperators,
+		units: periodUnits,
+		read: (body, unit) => Math.abs(body.rotationPeriod.as(unit)),
+	},
+	{
+		id: 'synodicDay', label: 'Solar day', planetary: true, operators: numericOperators,
+		units: periodUnits,
+		read: (body, unit) => body.synodicDay?.as(unit),
+	},
+	{
+		id: 'axialTilt', label: 'Axial tilt (°)', operators: numericOperators,
+		read: body => radToDeg(body.axialTilt ?? (body.rotationPeriod.value < 0 ? Math.PI : 0)),
+	},
+	{
+		id: 'retrogradeRotation', label: 'Retrograde rotation', planetary: true, operators: ['eq'],
+		choices: yesNo,
+		read: body => body.rotationPeriod.value < 0,
+	},
+	{
+		id: 'tidallyLocked', label: 'Tidally locked', planetary: true, operators: ['eq'],
+		choices: yesNo,
+		read: body => Boolean(body.isTidallyLocked),
+	},
+	{
+		id: 'companionMassRatio', label: 'Binary mass ratio (%)', binaryComponent: true, operators: numericOperators,
+		read: readCompanionMassRatio,
 	},
 	{
 		id: 'rings', label: 'Has rings', planetary: true, operators: ['eq'],
@@ -152,8 +253,12 @@ const fields = [
 ];
 
 export function getBuilderFields(target) {
-	return new Map(fields.filter(field => target === 'star' ? !field.planetary : !field.stellar)
-		.map(field => [field.id, field]));
+	const available = fields.filter(field => {
+		if (target === 'planetPair') return field.planetPair;
+		if (field.binaryComponent) return canFilterCompanion(target);
+		return target === 'star' ? !field.planetary : !field.stellar;
+	});
+	return new Map(available.map(field => [field.id, field]));
 }
 
 export function getBuilderOperators(field) {
@@ -163,11 +268,13 @@ export function getBuilderOperators(field) {
 function compileConditions(target, conditions, label) {
 	const availableFields = getBuilderFields(target);
 	const checks = conditions.map((condition, index) => {
-		const { field, operator, value, max, unit } = condition ?? {};
+		const { field, operator, value, max, unit, gas } = condition ?? {};
 		const property = availableFields.get(field);
 		const row = `${label} ${index + 1}`;
 		if (!property?.operators.includes(operator))
 			throw new Error(`${row} needs a supported field and comparison.`);
+		if (property.gasChoices && !property.gasChoices.some(([choice]) => choice === gas))
+			throw new Error(`${row} needs a supported gas.`);
 		if (property.choices) {
 			if (!property.choices.some(([choice]) => choice === value))
 				throw new Error(`${row} needs a value.`);
@@ -184,7 +291,7 @@ function compileConditions(target, conditions, label) {
 
 		const { test } = comparisons.get(operator);
 		return body => {
-			const actual = property.read(body, unit);
+			const actual = property.read(body, unit, gas);
 			return actual !== undefined && test(actual, value, max);
 		};
 	});
@@ -205,10 +312,45 @@ function compileHostStarFilter(config) {
 	};
 }
 
+function compileMoonFilter(conditions, count = defaultMoonCount) {
+	const { operator, value } = count ?? {};
+	if (!moonCountOperators.has(operator) || !Number.isSafeInteger(value) || value < 0)
+		throw new Error('Choose a whole number of moons, zero or higher.');
+
+	const matchesMoon = compileConditions('moon', conditions, 'Moon condition');
+	const { test } = comparisons.get(operator);
+	return body => {
+		let matchingMoons = 0;
+		for (const moon of body.bodies) {
+			if (moon.parentBody === body && isMoon(moon) && matchesMoon(moon)) matchingMoons++;
+		}
+		return test(matchingMoons, value);
+	};
+}
+
+function compileParentFilter(config) {
+	const { type, conditions } = config ?? {};
+	if (!parentBodyTypes.has(type) || !Array.isArray(conditions))
+		throw new Error('Invalid parent body filter.');
+
+	const ParentType = type === 'planet' ? T.Planet : T.BinaryPlanet;
+	const matchesParent = compileConditions(type, conditions, 'Parent body condition');
+	return body => isMoon(body) && body.parentBody instanceof ParentType && matchesParent(body.parentBody);
+}
+
+function compileCompanionFilter(conditions) {
+	const matchesCompanion = compileConditions('binaryComponent', conditions, 'Binary companion condition');
+	return body => {
+		const companion = getBinaryCompanion(body);
+		return companion instanceof T.Planet && matchesCompanion(companion);
+	};
+}
+
 export function compileBuilderFilter(config) {
 	if (config?.version !== builderFilterVersion)
 		throw new Error('Unsupported filter version.');
-	const { enabled, target, systemType, attempts, conditions, moonConditions, hostStar } = config;
+	const { enabled, target, systemType, attempts, conditions, moonConditions, moonCount,
+		hostStar, parentBody, companionConditions } = config;
 	const bodyType = builderTargets.get(target);
 	if (typeof enabled !== 'boolean' || !bodyType || !Array.isArray(conditions))
 		throw new Error('Invalid filter settings.');
@@ -218,20 +360,28 @@ export function compileBuilderFilter(config) {
 		throw new Error(`Choose an attempt limit from ${minBuilderAttempts} to ${maxBuilderAttempts}.`);
 
 	const matchesConditions = compileConditions(target, conditions, 'Condition');
-	let matchesMoon;
-	if (moonConditions !== undefined) {
+	let matchesMoons;
+	if (moonConditions !== undefined || moonCount !== undefined) {
 		if (!bodyType.canHaveMoons || !Array.isArray(moonConditions))
 			throw new Error('Invalid moon filter for the selected body type.');
-		matchesMoon = compileConditions('moon', moonConditions, 'Moon condition');
+		matchesMoons = compileMoonFilter(moonConditions, moonCount);
 	}
 	if (hostStar !== undefined && target === 'star')
 		throw new Error('Host star conditions apply to planetary bodies.');
 	const matchesHost = hostStar === undefined ? null : compileHostStarFilter(hostStar);
+	if (parentBody !== undefined && !canFilterParent(target))
+		throw new Error('Parent body conditions apply to orbiting moons.');
+	const matchesParent = parentBody === undefined ? null : compileParentFilter(parentBody);
+	if (companionConditions !== undefined && (!canFilterCompanion(target) || !Array.isArray(companionConditions)))
+		throw new Error('Invalid binary companion filter for the selected body type.');
+	const matchesCompanion = companionConditions === undefined ? null : compileCompanionFilter(companionConditions);
 
 	function findBody(body) {
 		if (bodyType.matches(body) && matchesConditions(body) &&
 			(!matchesHost || matchesHost(body)) &&
-			(!matchesMoon || body.bodies.some(moon => moon.parentBody === body && isMoon(moon) && matchesMoon(moon))))
+			(!matchesParent || matchesParent(body)) &&
+			(!matchesCompanion || matchesCompanion(body)) &&
+			(!matchesMoons || matchesMoons(body)))
 			return body;
 		if (body instanceof T.Binary) {
 			const match = findBody(body.primary) ?? findBody(body.secondary);

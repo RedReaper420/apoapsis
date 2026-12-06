@@ -1,7 +1,8 @@
 import { systemTypes, unitNames } from '../data/types.js';
 import {
 	builderFilterVersion, builderTargets, minBuilderAttempts, defaultBuilderAttempts, maxBuilderAttempts,
-	getBuilderFields, getBuilderOperators, compileBuilderFilter, hostOrbitTypes,
+	getBuilderFields, getBuilderOperators, compileBuilderFilter, hostOrbitTypes, parentBodyTypes,
+	moonCountOperators, defaultMoonCount, canFilterParent, canFilterCompanion,
 } from '../data/filter-builder.js';
 
 const enabled = document.getElementById('enable_filter');
@@ -17,10 +18,20 @@ const targetMessage = document.getElementById('filter-target-message');
 const moonFilter = document.getElementById('filter-moon');
 const hasMoon = document.getElementById('filter-has-moon');
 const moonFields = document.getElementById('filter-moon-conditions');
+const moonCountOperator = document.getElementById('filter-moon-count-operator');
+const moonCount = document.getElementById('filter-moon-count');
 const hostFilter = document.getElementById('filter-host');
 const filterHostStar = document.getElementById('filter-host-star');
 const hostFields = document.getElementById('filter-host-conditions');
 const hostOrbit = document.getElementById('filter-host-orbit');
+const parentFilter = document.getElementById('filter-parent');
+const filterParentBody = document.getElementById('filter-parent-body');
+const parentFields = document.getElementById('filter-parent-conditions');
+const parentType = document.getElementById('filter-parent-type');
+const parentMessage = document.getElementById('filter-parent-message');
+const companionFilter = document.getElementById('filter-companion');
+const filterCompanion = document.getElementById('filter-binary-companion');
+const companionFields = document.getElementById('filter-companion-conditions');
 const result = document.getElementById('filter-result');
 const resultSeed = document.getElementById('filter-result-seed');
 const bodyEditor = createConditionEditor(
@@ -37,6 +48,16 @@ const hostEditor = createConditionEditor(
 	document.getElementById('filter-host-condition-list'),
 	document.getElementById('filter-add-host-condition'),
 	() => 'star',
+);
+const parentEditor = createConditionEditor(
+	document.getElementById('filter-parent-condition-list'),
+	document.getElementById('filter-add-parent-condition'),
+	() => parentType.value,
+);
+const companionEditor = createConditionEditor(
+	document.getElementById('filter-companion-condition-list'),
+	document.getElementById('filter-add-companion-condition'),
+	() => 'binaryComponent',
 );
 
 function setOptions(select, options, selected = options[0][0]) {
@@ -92,6 +113,13 @@ function createConditionRow(bodyTarget, initial = {}) {
 
 		const value = makeNumberInput('Value', values.value);
 		const max = makeNumberInput('Maximum', values.max);
+		let gas;
+		if (property.gasChoices) {
+			gas = makeSelect('Gas');
+			gas.className = 'filter-condition-gas';
+			setOptions(gas, property.gasChoices, values.gas);
+			inputs.append(gas);
+		}
 		inputs.append(value, max);
 		let unit;
 		if (property.units) {
@@ -109,6 +137,7 @@ function createConditionRow(bodyTarget, initial = {}) {
 		read = () => ({
 			field: field.value, operator: operator.value, value: value.valueAsNumber,
 			...(unit ? { unit: unit.value } : {}),
+			...(gas ? { gas: gas.value } : {}),
 			...(max.hidden ? {} : { max: max.valueAsNumber }),
 		});
 	}
@@ -150,6 +179,18 @@ function updateRelations() {
 	moonFields.hidden = !hasMoon.checked;
 	hostFilter.hidden = target.value === 'star';
 	hostFields.hidden = !filterHostStar.checked;
+	parentFilter.hidden = !canFilterParent(target.value);
+	parentFields.hidden = !filterParentBody.checked;
+	companionFilter.hidden = !canFilterCompanion(target.value);
+	companionFields.hidden = !filterCompanion.checked;
+}
+
+function retainAvailableConditions(editor, target, message) {
+	const previous = editor.read();
+	const fields = getBuilderFields(target);
+	const available = previous.filter(condition => fields.has(condition.field));
+	editor.replace(available);
+	message.textContent = available.length === previous.length ? '' : 'Removed conditions unavailable for the selected body type.';
 }
 
 function updateMode() {
@@ -177,8 +218,13 @@ export function readBuilderFilter() {
 		version: builderFilterVersion, enabled: enabled.checked,
 		target: target.value, systemType: systemType.value, attempts: readAttemptLimit(),
 		conditions: bodyEditor.read(),
-		...(hasMoon.checked && !moonFilter.hidden ? { moonConditions: moonEditor.read() } : {}),
+		...(hasMoon.checked && !moonFilter.hidden ? {
+			moonConditions: moonEditor.read(),
+			moonCount: { operator: moonCountOperator.value, value: moonCount.valueAsNumber },
+		} : {}),
 		...(filterHostStar.checked && !hostFilter.hidden ? { hostStar: { orbit: hostOrbit.value, conditions: hostEditor.read() } } : {}),
+		...(filterParentBody.checked && !parentFilter.hidden ? { parentBody: { type: parentType.value, conditions: parentEditor.read() } } : {}),
+		...(filterCompanion.checked && !companionFilter.hidden ? { companionConditions: companionEditor.read() } : {}),
 	};
 }
 
@@ -197,9 +243,17 @@ export function loadBuilderFilter(config) {
 	bodyEditor.replace(config.conditions);
 	hasMoon.checked = config.moonConditions !== undefined;
 	moonEditor.replace(config.moonConditions ?? []);
+	moonCountOperator.value = (config.moonCount ?? defaultMoonCount).operator;
+	moonCount.valueAsNumber = (config.moonCount ?? defaultMoonCount).value;
 	filterHostStar.checked = config.hostStar !== undefined;
 	hostOrbit.value = config.hostStar?.orbit ?? 'any';
 	hostEditor.replace(config.hostStar?.conditions ?? []);
+	filterParentBody.checked = config.parentBody !== undefined;
+	parentType.value = config.parentBody?.type ?? 'planet';
+	parentEditor.replace(config.parentBody?.conditions ?? []);
+	parentMessage.textContent = '';
+	filterCompanion.checked = config.companionConditions !== undefined;
+	companionEditor.replace(config.companionConditions ?? []);
 	updateRelations();
 	targetMessage.textContent = '';
 	updateMode();
@@ -213,6 +267,9 @@ export function updateBuilderResult(seed = '') {
 setOptions(target, [...builderTargets].map(([id, entry]) => [id, entry.label]));
 setOptions(systemType, [['', 'Any'], ...Object.values(systemTypes).map(type => [type, type])]);
 setOptions(hostOrbit, [...hostOrbitTypes]);
+setOptions(parentType, [...parentBodyTypes]);
+setOptions(moonCountOperator, [...moonCountOperators], defaultMoonCount.operator);
+moonCount.valueAsNumber = defaultMoonCount.value;
 attemptSlider.min = minAttemptPosition;
 attemptSlider.max = maxAttemptPosition;
 attemptSlider.valueAsNumber = Math.log10(defaultBuilderAttempts);
@@ -221,15 +278,14 @@ attemptSlider.setAttribute('aria-valuemax', maxBuilderAttempts);
 attemptSlider.addEventListener('input', updateAttemptLimit);
 updateAttemptLimit();
 target.addEventListener('change', () => {
-	const previous = bodyEditor.read();
-	const fields = getBuilderFields(target.value);
-	const available = previous.filter(condition => fields.has(condition.field));
-	bodyEditor.replace(available);
-	targetMessage.textContent = available.length === previous.length ? '' : 'Removed conditions unavailable for the selected body type.';
+	retainAvailableConditions(bodyEditor, target.value, targetMessage);
 	updateRelations();
 });
+parentType.addEventListener('change', () => retainAvailableConditions(parentEditor, parentType.value, parentMessage));
 hasMoon.addEventListener('change', updateRelations);
 filterHostStar.addEventListener('change', updateRelations);
+filterParentBody.addEventListener('change', updateRelations);
+filterCompanion.addEventListener('change', updateRelations);
 mode.addEventListener('change', updateMode);
 updateRelations();
 updateMode();

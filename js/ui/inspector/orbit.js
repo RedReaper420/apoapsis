@@ -1,7 +1,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
-import { calculateOrbitalPeriod } from "../../generators/planet-gen.js";
 import { getBinaryCompanion, isMoon } from "../../data/body-role.js";
+import { getOrbitalPeriod, getOrbitalSemiMajorAxis } from "../../data/orbit-measurements.js";
 
 const distanceUnits = [T.units.Dist.m, T.units.Dist.km, T.units.Dist.AU, T.units.Dist.ly];
 const periodUnits = [T.units.Time.s, T.units.Time.h, T.units.Time.d, T.units.Time.y];
@@ -12,10 +12,6 @@ function orbitField(section, field) {
 
 function cloneOrbitSection() {
 	return document.importNode(document.getElementById('template_orbit').content, true);
-}
-
-function getOrbitalPeriod(body) {
-	return body.orbitalPeriod?.value > 0 ? body.orbitalPeriod : calculateOrbitalPeriod(body);
 }
 
 function formatDistance(distance) {
@@ -43,21 +39,11 @@ function formatBody(body) {
 	return `${icon} ${body.name}`;
 }
 
-function getBarycentricAxis(body, companion) {
-	if (Number.isFinite(body.orbit.a) && body.orbit.a > 0) {
-		return new T.Value(body.orbit.a, T.units.Dist.m);
-	}
-
-	// Older saves may only have the relative semi-major axis of the pair.
-	const companionFraction = companion.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
-	return new T.Value(body.sma.value * companionFraction, body.sma.unit);
-}
-
 export default function generateOrbitSection(body) {
 	const section = cloneOrbitSection();
 	const host = body.parentBody;
 	const companion = getBinaryCompanion(body);
-	const axis = companion ? getBarycentricAxis(body, companion) : body.sma;
+	const axis = getOrbitalSemiMajorAxis(body);
 	const period = getOrbitalPeriod(body);
 
 	orbitField(section, 'center').textContent = formatBody(host);

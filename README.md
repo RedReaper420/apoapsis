@@ -75,7 +75,7 @@ npx serve .
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
 |Export HTML report|Click `📄` at the top to save the system schematic and body profiles in a standalone HTML file|
-|Search generated systems|Open Settings (`⚙️`) → `Filter`. In `Builder`, choose a body and add conditions. Use `Has a moon` or `Filter host star` to add conditions on related bodies. In `Script`, select or enter a trusted JavaScript filter. Check `Enable filter` and click `Generate`.|
+|Search generated systems|Open Settings (`⚙️`) → `Filter`. In `Builder`, choose a body and add conditions. Use the controls below the conditions to count matching moons or filter related bodies. In `Script`, select or enter a trusted JavaScript filter. Check `Enable filter` and click `Generate`.|
 
 ## Credits & License
 

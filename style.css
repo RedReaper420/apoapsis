@@ -883,6 +883,17 @@ textarea {
 	font-variant-numeric: tabular-nums;
 }
 
+.filter-count-control {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 4em);
+	align-items: center;
+	gap: 0.4em;
+}
+
+.filter-count-control > input[type="number"] {
+	width: 100%;
+}
+
 .filter-conditions {
 	min-width: 0;
 	padding: 0.5em 0.7em 0.7em;
@@ -910,6 +921,14 @@ textarea {
 	display: flex;
 	gap: 0.3em;
 	min-width: 0;
+}
+
+.filter-condition-inputs:has(.filter-condition-gas) {
+	flex-wrap: wrap;
+}
+
+.filter-condition-gas {
+	flex-basis: 100%;
 }
 
 .filter-condition select {

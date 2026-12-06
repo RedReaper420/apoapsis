@@ -206,10 +206,17 @@
 					<div id="filter-moon" hidden>
 						<label class="filter-relation-toggle">
 							<input id="filter-has-moon" type="checkbox" aria-controls="filter-moon-conditions">
-							Has a moon
+							Filter moons
 						</label>
 						<fieldset class="filter-conditions" id="filter-moon-conditions" hidden>
-							<legend>All conditions on the same moon</legend>
+							<legend>All conditions on each counted moon</legend>
+							<div class="filter-settings">
+								<label for="filter-moon-count-operator">Matching moon count</label>
+								<div class="filter-count-control">
+									<select id="filter-moon-count-operator"></select>
+									<input id="filter-moon-count" type="number" min="0" step="1" aria-label="Number of matching moons">
+								</div>
+							</div>
 							<div id="filter-moon-condition-list"></div>
 							<button id="filter-add-moon-condition" type="button">Add moon condition</button>
 						</fieldset>
@@ -228,6 +235,35 @@
 							</div>
 							<div id="filter-host-condition-list"></div>
 							<button id="filter-add-host-condition" type="button">Add host star condition</button>
+						</fieldset>
+					</div>
+
+					<div id="filter-parent" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-parent-body" type="checkbox" aria-controls="filter-parent-conditions">
+							Filter parent body
+						</label>
+						<fieldset class="filter-conditions" id="filter-parent-conditions" hidden>
+							<legend>Conditions on the body the moon orbits</legend>
+							<div class="filter-settings">
+								<label for="filter-parent-type">Orbited body</label>
+								<select id="filter-parent-type"></select>
+							</div>
+							<div id="filter-parent-condition-list"></div>
+							<button id="filter-add-parent-condition" type="button">Add parent body condition</button>
+							<span id="filter-parent-message" role="status"></span>
+						</fieldset>
+					</div>
+
+					<div id="filter-companion" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-binary-companion" type="checkbox" aria-controls="filter-companion-conditions">
+							Filter binary companion
+						</label>
+						<fieldset class="filter-conditions" id="filter-companion-conditions" hidden>
+							<legend>Conditions on the other planet in the pair</legend>
+							<div id="filter-companion-condition-list"></div>
+							<button id="filter-add-companion-condition" type="button">Add companion condition</button>
 						</fieldset>
 					</div>
 
