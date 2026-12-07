@@ -500,7 +500,7 @@ function generateImpactMoons(settings, planet, outerLimit_REarth) {
 		const fate = prng.scope(['fate', index], () => {
 			if (prng() >= moonLossChance)
 				return 'survives';
-			return prng() < 0.5 ? 'ejected' : 'disrupted';
+			return prng() < 0.75 ? 'ejected' : 'disrupted';
 		});
 		if (fate === 'ejected')
 			continue;
