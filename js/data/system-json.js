@@ -40,6 +40,12 @@ export function deserializeSystem(data) {
 	}));
 
 	function restoreBody(body) {
+		for (const ring of body.rings ?? []) {
+			// Older saves stored the ice mass fraction under albedo.
+			ring.iceFraction ??= ring.albedo ?? 0.5;
+			delete ring.albedo;
+			Object.setPrototypeOf(ring, T.RingSystem.prototype);
+		}
 		if (body instanceof T.Planet) {
 			// Resolve references before replacing the serialized history arrays with maps.
 			for (const field of historyFields) {

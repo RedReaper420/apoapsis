@@ -110,7 +110,7 @@ export default class BloomPipeline {
 
 		this.threshold = 0.35;
 		this.softKnee = 0.45;
-		this.strength = 1.75;
+		this.strength = 1.95;
 
 		const isWebGL2 = Boolean(webgl.capabilities?.isWebGL2);
 		const maxSamples = webgl.capabilities?.maxSamples ?? 0;

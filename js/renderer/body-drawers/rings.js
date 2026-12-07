@@ -9,32 +9,32 @@ const _qTilt = new THREE.Quaternion();
 
 /**
  * Aggregates multiple ring entries of a planet into a single visual ring descriptor
- * with combined mass, mass-weighted ice albedo, and merged radial bounds.
+ * with combined mass, mass-weighted ice fraction, and merged radial bounds.
  *
  * @param {Array<T.RingSystem>} rings
- * @returns {{ innerM: number, outerM: number, totalMassMMoon: number, albedo: number, opacityScale: number }}
+ * @returns {{ innerM: number, outerM: number, totalMassMMoon: number, iceFraction: number, opacityScale: number }}
  */
 export function getMergedRingVisual(rings) {
 	let innerM = Infinity;
 	let outerM = 0;
 	let totalMassMMoon = 0;
-	let weightedAlbedo = 0;
+	let iceMassMMoon = 0;
 
 	for (const ring of rings) {
 		const rIn = ring.innerRadius.as(T.units.Dist.m);
 		const rOut = ring.outerRadius.as(T.units.Dist.m);
 		const mass = Math.max(0, ring.originMass?.as(T.units.Mass.M_Moon) ?? 0.1);
-		const alb = ring.albedo ?? 0.5;
+		const iceFraction = ring.iceFraction ?? 0.5;
 
 		if (rIn < innerM) innerM = rIn;
 		if (rOut > outerM) outerM = rOut;
 		totalMassMMoon += mass;
-		weightedAlbedo += alb * mass;
+		iceMassMMoon += iceFraction * mass;
 	}
 
-	const albedo = totalMassMMoon > 0
-		? (weightedAlbedo / totalMassMMoon)
-		: (rings[0]?.albedo ?? 0.5);
+	const iceFraction = totalMassMMoon > 0
+		? iceMassMMoon / totalMassMMoon
+		: (rings[0]?.iceFraction ?? 0.5);
 
 	// Density scaling from total origin mass in M_Moon:
 	// ~0.01 M_Moon -> ~0.55, ~0.1 M_Moon -> ~0.73, >= 3 M_Moon -> 1.0
@@ -45,7 +45,7 @@ export function getMergedRingVisual(rings) {
 		innerM,
 		outerM: Math.max(innerM * 1.01, outerM),
 		totalMassMMoon,
-		albedo,
+		iceFraction,
 		opacityScale
 	};
 }
@@ -169,7 +169,7 @@ export default function drawRings() {
 			mat,
 			innerM: merged.innerM,
 			outerM: merged.outerM,
-			albedo: merged.albedo,
+			iceFraction: merged.iceFraction,
 			opacityScale: merged.opacityScale
 		});
 
@@ -186,7 +186,7 @@ export default function drawRings() {
 		const outerPx = item.outerM / rend.metersPerPixel;
 		item.mesh.scale.setScalar(Math.max(0.01, outerPx));
 
-		const iceFrac = utils.clamp(item.albedo, 0.0, 1.0);
+		const iceFrac = utils.clamp(item.iceFraction, 0.0, 1.0);
 		const brightness = 0.52 + 0.43 * iceFrac;
 		const uniforms = item.mat.uniforms;
 		uniforms.uBaseColor.value.set(

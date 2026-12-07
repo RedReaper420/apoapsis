@@ -255,11 +255,11 @@ function createMarker(tag, body, compact) {
 
 		let ringWidth = 0;
 		if (body instanceof T.Planet && body.rings?.length) {
-			const { outerM, albedo, opacityScale } = getMergedRingVisual(body.rings);
+			const { outerM, iceFraction, opacityScale } = getMergedRingVisual(body.rings);
 			ringWidth = diameter * utils.clamp(outerM / body.radius.as(T.units.Dist.m), 1.25, 2.1);
 			icon.classList.add('ringed');
 			icon.style.setProperty('--ring-width', `${ringWidth}px`);
-			icon.style.setProperty('--ring-color', `hsl(37 25% ${45 + 40 * albedo}% / ${opacityScale})`);
+			icon.style.setProperty('--ring-color', `hsl(37 25% ${45 + 40 * iceFraction}% / ${opacityScale})`);
 		}
 		marker.style.setProperty('--icon-slot', `${Math.max(compact ? 24 : 32, diameter, ringWidth, atmosphereWidth)}px`);
 		const disc = createElement('span', 'schematic-disc');

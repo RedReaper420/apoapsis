@@ -687,16 +687,24 @@ export class EnvelopeComposition {
 }
 
 export class RingSystem {
+	/** @param {number} iceFraction - Ice mass fraction of the ring material (0.0-1.0). */
 	constructor (
 		innerRadius = new Value(1.5, units.Dist.R_Jupiter), 
 		outerRadius = new Value(120000, units.Dist.km), 
 		originMass = new Value(1.2, units.Mass.M_Moon), 
-		albedo = 0.5
+		iceFraction = 0.5
 	) {
 		/** @type {Value} */ this.innerRadius = innerRadius;
 		/** @type {Value} */ this.outerRadius = outerRadius;
 		/** @type {Value} */ this.originMass = originMass;
-		/** @type {number} */ this.albedo = albedo;
+		/** @type {number} */ this.iceFraction = iceFraction;
+	}
+
+	get albedo() {
+		const iceFraction = utils.clamp(this.iceFraction, 0, 1);
+		const dryAlbedo = 0.15; // Representative rock and iron mixture.
+		const iceAlbedo = 0.7;
+		return dryAlbedo * (1 - iceFraction) + iceAlbedo * iceFraction;
 	}
 }
 
