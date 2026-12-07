@@ -54,10 +54,10 @@ export default class CameraController {
 	}
 
 	rotate(deltaX, deltaY) {
-		if (!this.is3D) return;
-
 		const sensitivity = 0.0055;
 		this.targetAzimuth -= deltaX * sensitivity;
+		if (!this.is3D) return;
+
 		this.targetElevation = utils.clamp(
 			this.targetElevation + deltaY * sensitivity,
 			-Math.PI / 2 + 0.01,
