@@ -84,16 +84,19 @@ export const units = Object.freeze({
 	})
 });
 
-const unitTypes = [
-	units.GROUPS.Dist, 
-	units.GROUPS.Mass, 
-	units.GROUPS.Dens,
-	units.GROUPS.Press,
-	units.GROUPS.Time, 
-	units.GROUPS.Spd, 
-	units.GROUPS.Acc,
-	units.GROUPS.Temp,
-];
+const unitTypes = Object.values(units.GROUPS);
+const unitGroups = new Map(
+	Object.entries(units.GROUPS).flatMap(([name, group]) =>
+		Object.values(units[name]).map(unit => [unit, group])
+	)
+);
+
+const siUnits = new Map([
+	[units.GROUPS.Dist, units.Dist.m],
+	[units.GROUPS.Mass, units.Mass.kg],
+	[units.GROUPS.Time, units.Time.s],
+	[units.GROUPS.Spd, units.Spd.m_s],
+]);
 
 const unitValues = new Map([
 	// Distance
@@ -219,12 +222,17 @@ export class Value {
 		if (targetUnit === undefined) return this.value;
 		if (targetUnit === this.unit) return this.value;
 
-		// Determining unit types and checking if they're the same
-		let unitType = ''; let tarUnitType = '';
-		unitTypes.forEach(type => {
-			if (this.unit.startsWith(type)) unitType = type;
-			if (targetUnit.startsWith(type)) tarUnitType = type;
-		});
+		let unitType = unitGroups.get(this.unit);
+		let tarUnitType = unitGroups.get(targetUnit);
+		if (unitType === undefined || tarUnitType === undefined) {
+			// Keep prefix-based handling for units outside the current enum.
+			unitType = '';
+			tarUnitType = '';
+			for (const type of unitTypes) {
+				if (this.unit.startsWith(type)) unitType = type;
+				if (targetUnit.startsWith(type)) tarUnitType = type;
+			}
+		}
 		if (unitType !== tarUnitType)
 			throw new Error(`Incompatable unit types. (Initial: '${unitType}', Target: '${tarUnitType}')`);
 
@@ -238,15 +246,8 @@ export class Value {
 		}
 		else {
 			// Other types conversion
-			const siUnit = new Map([
-				[units.GROUPS.Dist, units.Dist.m],
-				[units.GROUPS.Mass, units.Mass.kg],
-				[units.GROUPS.Time, units.Time.s],
-				[units.GROUPS.Spd, units.Spd.m_s]
-			]);
-
 			let convertedValue = this.value;
-			if (this.unit !== siUnit.get(unitType))
+			if (this.unit !== siUnits.get(unitType))
 				convertedValue *= unitValues.get(this.unit); // From original unit to SI unit
 			convertedValue /= unitValues.get(targetUnit); // From SI unit to target unit
 			return convertedValue;
@@ -340,6 +341,8 @@ export class GeneratorSettings {
 		planet_max_bonus_giant_impacts = consts.UI_PLANET_MAX_BONUS_GIANT_IMPACTS_VAL_DEF,
 		planet_binary_chance = consts.UI_PLANET_BINARY_CHANCE_VAL_DEF,
 		planet_life_chance = consts.UI_PLANET_LIFE_CHANCE_DEF,
+		planet_disk_solid_mass_multiplier = consts.UI_PLANET_DISK_MULT_VAL_DEF,
+		planet_disk_water_ice_multiplier = consts.UI_PLANET_DISK_MULT_VAL_DEF,
 	) {
 		this.version = window.apoapsis_version();
 		
@@ -383,6 +386,8 @@ export class GeneratorSettings {
 		this.planet_max_bonus_giant_impacts = planet_max_bonus_giant_impacts;
 		this.planet_binary_chance = planet_binary_chance;
 		this.planet_life_chance = planet_life_chance;
+		this.planet_disk_solid_mass_multiplier = planet_disk_solid_mass_multiplier;
+		this.planet_disk_water_ice_multiplier = planet_disk_water_ice_multiplier;
 	}
 }
 
@@ -404,6 +409,11 @@ export class Body {
 		/** @type {Value} */ this.radius = new Value(1.0, units.Dist.m);
 		/** @type {Value} */ this.density = new Value(1.0, units.Dens.g_cm3);
 		/** @type {Value} */ this.temperature = new Value(2.73, units.Temp.K);
+
+		/** @type {Value} */ this.rotationPeriod = new Value(24, units.Time.h);
+		/** @type {number} */ this.axialTilt = 0;
+		/** @type {number} */ this.axialTiltAzimuth = 0;
+		/** @type {{ x: number, y: number, z: number }} */ this.rotationAxis = { x: 0, y: 0, z: 1 };
 	}
 }
 
@@ -487,6 +497,7 @@ export class Planet extends Body {
 
 		/** @type {GenData} */ this.genData = {};
 		/** @type {boolean} */ this.hasLife = false;
+		/** @type {string|undefined} */ this.lifeOriginHabitat = undefined;
 	}
 }
 
@@ -595,8 +606,10 @@ export class BinaryPlanet extends Binary {
 		
 		/** @type {GenData} */
 		this.genData = {
+			seed: this.primary.genData.seed ? `${this.primary.genData.seed}:binary` : undefined,
 			impacts: this.primary.genData.impacts,
 			sma_init: this.primary.genData.sma_init,
+			sma_init_norm: this.primary.genData.sma_init_norm,
 			parentStar: this.primary.genData.parentStar,
 		};
 
@@ -674,16 +687,24 @@ export class EnvelopeComposition {
 }
 
 export class RingSystem {
+	/** @param {number} iceFraction - Ice mass fraction of the ring material (0.0-1.0). */
 	constructor (
 		innerRadius = new Value(1.5, units.Dist.R_Jupiter), 
 		outerRadius = new Value(120000, units.Dist.km), 
 		originMass = new Value(1.2, units.Mass.M_Moon), 
-		albedo = 0.5
+		iceFraction = 0.5
 	) {
 		/** @type {Value} */ this.innerRadius = innerRadius;
 		/** @type {Value} */ this.outerRadius = outerRadius;
 		/** @type {Value} */ this.originMass = originMass;
-		/** @type {number} */ this.albedo = albedo;
+		/** @type {number} */ this.iceFraction = iceFraction;
+	}
+
+	get albedo() {
+		const iceFraction = utils.clamp(this.iceFraction, 0, 1);
+		const dryAlbedo = 0.15; // Representative rock and iron mixture.
+		const iceAlbedo = 0.7;
+		return dryAlbedo * (1 - iceFraction) + iceAlbedo * iceFraction;
 	}
 }
 
@@ -696,6 +717,7 @@ export class RingSystem {
  * @property {string} moonType - Moon type (`T.moonTypes`)
  * @property {boolean} retrograde - Retrograde orbit flag, assigned for some regular moons.
  * @property {Value} mass - Moon mass (unit: `Mass`).
+ * @property {number} [moonDiskIceFraction] - Initial ice mass fraction formed in a circumplanetary disk.
  * 
  * @property {BinaryStar|Star} parentStar - A star that hosts the planet.
  * @property {string} status - Planet's status that is assigned and used during the migration.
@@ -737,6 +759,14 @@ export const moonTypes = Object.freeze({
 	Binary: 'Binary',
 	Impact: 'Impact',
 	Regular: 'Regular'
+});
+
+export const lifeHabitats = Object.freeze({
+	SubglacialOcean: 'subglacial-ocean',
+	WarmSideWater: 'warm-side-water',
+	SurfaceWater: 'surface-water',
+	SurfaceAmmoniaWater: 'surface-ammonia-water',
+	SurfaceMethane: 'surface-methane'
 });
 
 export const migrationStatus = Object.freeze({

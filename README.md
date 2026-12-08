@@ -1,6 +1,6 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/Version-1.2.2-crimson.svg)](https://github.com/RedReaper420/apoapsis/releases)
+[![Version](https://img.shields.io/badge/Version-2.0.0-crimson.svg)](https://github.com/RedReaper420/apoapsis/releases)
 [![Live Demo](https://img.shields.io/badge/Demo-Online-brightgreen.svg)](https://redreaper420.github.io/apoapsis/)
 [![GitHub Wiki](https://img.shields.io/badge/Wiki-Documentation-181717)](https://github.com/RedReaper420/apoapsis/wiki)
 
@@ -16,7 +16,7 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 ## Screenshots
 
-<details open><summary>Open/Close</summary>
+<details><summary>Old 2D release (v1) screenshots</summary>
 <p>
 
 |<img alt="Screenshot - UI" src="https://github.com/user-attachments/assets/6620398b-f32b-4d80-a96e-03c6c852d37e" />|<img alt="Screenshot - Rocky planet w/ magnetic field and its moon, illuminated from two sides" src="https://github.com/user-attachments/assets/4bc21ac6-1b96-4129-8392-78d4e842bd2b" />|
@@ -32,7 +32,7 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 - Astrophysics-based seeded procedural generation of systems of main-sequence stars and planets (from tiny moons to brown dwarfs).
 - Configurable generation parameters (star properties, planetary migration simulation regimes, etc.)
-- Interactive 2D top-down visualization with time warp.
+- Interactive 3D visualization with time warp.
 - Detailed body properties inspector.
 - Scriptable generation filter.
 - Saving & loading of systems and settings in JSON files.
@@ -69,11 +69,13 @@ npx serve .
 |Generate a new system|Click `♻️ Generate` at the top|
 |Change seed / settings|Click `⚙️` at the top and navigate the opened settings overlay|
 |Inspect a body|Click it in the view or use the navigation panel at the left|
-|Toggle details rendering|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
+|Change the view|Choose `Normal view` for perspective, `Top-down view` for an orthographic view from above, or `Schematic view` for a system diagram|
+|Frame the parent system|Double-click empty space with a mouse or tap it on a touchscreen. Repeat to move up the hierarchy to the full system|
+|Toggle renderer settings|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
-|Export HTML report|Click `📄` at the top|
-|Activate generation filters|1. Open the settings (`⚙️`) <br> 2. Open the `Filter` tab <br> 3. Select, paste, or type a script in the text box(es) (⚠️ only paste code you trust) <br> 4. Click on `Enable filter`|
+|Export HTML report|Click `📄` at the top to save the system schematic and body profiles in a standalone HTML file|
+|Search generated systems|Open Settings (`⚙️`) → `Filter`. In `Builder`, choose a body and add conditions. Use `Add alternatives` to require any one condition in a group. Use the controls below the conditions to count matching moons or filter related bodies. In `Script`, select or enter a trusted JavaScript filter. Check `Enable filter` and click `Generate`.|
 
 ## Credits & License
 

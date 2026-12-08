@@ -30,78 +30,106 @@ export function simulateMigration(settings, starsArray) {
 	
 	// --- 3. Discrete migration simulation engine ---
 	starsArray.forEach(star => {
-		// Base disk gas density scaled by metallicity and natural variance
-		const initialDiskDensity = 1 * Math.pow(10, star.metallicity * 0.2) * Math.pow(10, utils.randomRangeGaussian(-0.5, 0.5));
-		
-		let activeGiantsCount = 0;
-		const canActivateGrandTack = prng() < settings.planet_orbit_migration_grand_tack_chance;
-		let isGrandTackTriggered = false;
-		
-		const starAgeYears = star.age.as(T.units.Time.y);
-		const totalDiscreteSteps = Math.round(Math.min(diskLifetimeYears, starAgeYears) / TIME_STEP_YEARS);
+		const starId = star.genId || 'star:primary:A';
 
-		for (let step = 0; step < totalDiscreteSteps; step++) {
-			// Exponential gas dispersion over time
-			const currentDiskDensity = initialDiskDensity * Math.exp(-5 * step / totalDiscreteSteps);
-			activeGiantsCount = 0; 
+		prng.scope([starId, 'migration'], () => {
+			// Base disk gas density scaled by metallicity and natural variance
+			const { initialDiskDensity, canActivateGrandTack } = prng.scope('disk-init', () => ({
+				initialDiskDensity: 1 * Math.pow(10, star.metallicity * 0.2) * Math.pow(10, utils.randomRangeGaussian(-0.5, 0.5)),
+				canActivateGrandTack: prng() < settings.planet_orbit_migration_grand_tack_chance,
+			}));
+			
+			// Dedicated per-planet step PRNGs so adding/removing a planet does not shift migration jitter of other planets
+			const planetRngMap = new WeakMap();
+			star.bodies.forEach((body, idx) => {
+				if (body instanceof T.Planet) {
+					const pSeed = body.genData?.seed || `${starId}:planet:${idx}`;
+					planetRngMap.set(body, prng.fork(pSeed, 'mig-step'));
+				}
+			});
 
-			for (let i = 0; i < star.bodies.length; i++) {
-				const planet = star.bodies[i];
+			let activeGiantsCount = 0;
+			let isGrandTackTriggered = false;
+			
+			const starAgeYears = star.age.as(T.units.Time.y);
+			const starMassKg = star.mass.as(T.units.Mass.kg);
+			const totalDiscreteSteps = Math.round(Math.min(diskLifetimeYears, starAgeYears) / TIME_STEP_YEARS);
+			const orbitDistances = [];
 
-				if (!(planet instanceof T.Planet))
-					continue;
+			for (let step = 0; step < totalDiscreteSteps; step++) {
+				// Exponential gas dispersion over time
+				const currentDiskDensity = initialDiskDensity * Math.exp(-5 * step / totalDiscreteSteps);
+				activeGiantsCount = 0; 
 
-				if ((planet.genData.status === T.migrationStatus.Ejected) ||
-					(planet.genData.status === T.migrationStatus.Merged))
-					continue;
+				for (let i = 0; i < star.bodies.length; i++) {
+					const planet = star.bodies[i];
 
-				// 3.1. Compute and apply disk forces
-				applyMigration(settings, planet, currentDiskDensity, TIME_STEP_YEARS, isGrandTackTriggered);
+					if (!(planet instanceof T.Planet))
+						continue;
 
-				// 3.2. Proximity encounters validation & resolution
-				if (i !== (star.bodies.length - 1)) {
-					let validNextPlanet = null;
+					if ((planet.genData.status === T.migrationStatus.Ejected) ||
+						(planet.genData.status === T.migrationStatus.Merged))
+						continue;
+
+					// 3.1. Compute and apply disk forces
+					applyMigration(
+						settings,
+						planet,
+						currentDiskDensity,
+						TIME_STEP_YEARS,
+						isGrandTackTriggered,
+						planetRngMap.get(planet) || prng
+					);
+
+					// 3.2. Proximity encounters validation & resolution
+					if (i !== (star.bodies.length - 1)) {
+						let validNextPlanet = null;
+						
+						for (let n = i + 1; n < star.bodies.length; n++) {
+							const candidatePlanet = star.bodies[n];
+
+							if (!(candidatePlanet instanceof T.Planet))
+								continue;
+
+							if ((candidatePlanet.genData.status === T.migrationStatus.Ejected) ||
+								(candidatePlanet.genData.status === T.migrationStatus.Merged))
+								continue;
+
+							validNextPlanet = candidatePlanet;
+							break;
+						}
+
+						if (validNextPlanet !== null) {
+							const isLastSimulationStep = step === (totalDiscreteSteps - 1);
+							resolveCloseEncounter(
+								settings,
+								planet,
+								validNextPlanet,
+								starMassKg,
+								isLastSimulationStep,
+								step,
+								planetRngMap
+							);
+						}
+					}
 					
-					for (let n = i + 1; n < star.bodies.length; n++) {
-						const candidatePlanet = star.bodies[n];
-
-						if (!(candidatePlanet instanceof T.Planet))
-							continue;
-
-						if ((candidatePlanet.genData.status === T.migrationStatus.Ejected) ||
-							(candidatePlanet.genData.status === T.migrationStatus.Merged))
-							continue;
-
-						validNextPlanet = candidatePlanet;
-						break;
-					}
-
-					if (validNextPlanet !== null) {
-						const isLastSimulationStep = step === (totalDiscreteSteps - 1);
-						resolveCloseEncounter(settings, planet, validNextPlanet, star, isLastSimulationStep);
+					// 3.3. Track active giant planets (>= 60 Earth masses)
+					if ( (planet.genData.status === T.migrationStatus.Still) && (planet.mass.value >= GIANT_MASS) ) {
+						activeGiantsCount++;
 					}
 				}
-				
-				// 3.3. Track active giant planets (>= 60 Earth masses)
-				if ( (planet.genData.status === T.migrationStatus.Still) && (planet.mass.value >= GIANT_MASS) ) {
-					activeGiantsCount++;
-				}
-			}
 
-			// 3.4. Evaluate the Grand Tack
-			if (canActivateGrandTack && !isGrandTackTriggered) {
-				if (activeGiantsCount >= 2 && step >= (totalDiscreteSteps / 2)) {
-					isGrandTackTriggered = true;
+				// 3.4. Evaluate the Grand Tack
+				if (canActivateGrandTack && !isGrandTackTriggered) {
+					if (activeGiantsCount >= 2 && step >= (totalDiscreteSteps / 2)) {
+						isGrandTackTriggered = true;
+					}
 				}
-			}
 
-			// 3.5. Re-index bodies by orbits distance Post-Step
-			star.bodies.sort((bodyA, bodyB) => {
-				const distanceA = bodyA.sma.as(T.units.Dist.m);
-				const distanceB = bodyB.sma.as(T.units.Dist.m);
-				return distanceA - distanceB;
-			}); 
-		}
+				// 3.5. Re-index bodies by orbits distance Post-Step
+				sortMigrationOrbits(star.bodies, orbitDistances);
+			}
+		});
 	});
 
 	// --- 4. Post-simulation pipeline & data refactoring ---
@@ -134,6 +162,27 @@ export function simulateMigration(settings, starsArray) {
 	});
 }
 
+function sortMigrationOrbits(bodies, orbitDistances) {
+	if (bodies.length < 2) return;
+
+	let needsSort = false;
+	let previous = -Infinity;
+	for (let i = 0; i < bodies.length; i++) {
+		const distance = bodies[i].sma.as(T.units.Dist.m);
+		orbitDistances[i] = distance;
+		if (distance < previous || Number.isNaN(distance)) needsSort = true;
+		previous = distance;
+	}
+
+	if (!needsSort) return;
+
+	const distanceByBody = new Map();
+	for (let i = 0; i < bodies.length; i++) {
+		distanceByBody.set(bodies[i], orbitDistances[i]);
+	}
+	bodies.sort((a, b) => distanceByBody.get(a) - distanceByBody.get(b));
+}
+
 /**
  * Applies orbital migration forces (Type I / Type II) to a single planet over a time step.
  * 
@@ -143,7 +192,7 @@ export function simulateMigration(settings, starsArray) {
  * @param {number} timeStepYears - Time step duration in years (Δt).
  * @param {boolean} isGrandTackActive - Flag indicating if Jupiter/Saturn-like outward migration is triggered.
  */
-function applyMigration(settings, planet, diskDensity, timeStepYears, isGrandTackActive) {
+function applyMigration(settings, planet, diskDensity, timeStepYears, isGrandTackActive, planetRng = prng) {
 	// Scaled migration constants
 	const TYPE_1_COEFF = settings.planet_orbit_migration_type_1_coeff * 1e-7;
 	const TYPE_2_COEFF = settings.planet_orbit_migration_type_2_coeff * 1e-7;
@@ -188,13 +237,13 @@ function applyMigration(settings, planet, diskDensity, timeStepYears, isGrandTac
 	// Apply random physical perturbation and scale with stellar luminosity factor
 	const stellarLuminosityFactor = Math.sqrt(planet.parentBody.luminosity);
 	const distanceFactor = 1 - Math.exp(-5 * planet.sma.value / stellarLuminosityFactor);
-	migrationRate *= prng.range(0.8, 1.2) * stellarLuminosityFactor * distanceFactor;
+	migrationRate *= planetRng.range(0.8, 1.2) * stellarLuminosityFactor * distanceFactor;
 	
 	planet.sma.value += migrationRate;
 	
 	// Establish structural inner boundary check to halt extreme inward migration
 	// Inner edge being randomly wobbly enables the existance of super hot planets (reaching 1400K)
-	const dynamicInnerEdge = planet.genData.sma_min + (INNER_DISK_EDGE_AU * stellarLuminosityFactor * utils.randomRangeGaussian(0.85, 1.15));
+	const dynamicInnerEdge = planet.genData.sma_min + (INNER_DISK_EDGE_AU * stellarLuminosityFactor * utils.randomRangeGaussian(0.85, 1.15, planetRng));
 	planet.sma.value = utils.clamp(planet.sma.value, dynamicInnerEdge, planet.genData.sma_max);
 }
 
@@ -204,101 +253,86 @@ function applyMigration(settings, planet, diskDensity, timeStepYears, isGrandTac
  * @param {T.GeneratorSettings} settings - Context generation configuration.
  * @param {T.Planet} planet - The primary interacting planet.
  * @param {T.Planet} nextPlanet - The adjacent encountering planet.
- * @param {T.Star|T.BinaryStar} star - Host center of gravity.
+ * @param {number} starMassKg - Mass of the host star or binary in kg.
  * @param {boolean} isFinalStep - True if this is the final discrete simulation step.
  */
-function resolveCloseEncounter(settings, planet, nextPlanet, star, isFinalStep) {
-	const mutualHillSphere = getMutualHillSphere(planet, nextPlanet, star);
-	const orbitalDistanceAU = Math.abs(planet.sma.as(T.units.Dist.m) - nextPlanet.sma.as(T.units.Dist.m));
-	const k = orbitalDistanceAU / mutualHillSphere.as(T.units.Dist.m);
+function resolveCloseEncounter(settings, planet, nextPlanet, starMassKg, isFinalStep, step = 0, planetRngMap = undefined) {
+	const smaMeters = planet.sma.as(T.units.Dist.m);
+	const nextSmaMeters = nextPlanet.sma.as(T.units.Dist.m);
+	const averageSmaMeters = (smaMeters + nextSmaMeters) / 2;
+	const totalMassKg = planet.mass.as(T.units.Mass.kg) + nextPlanet.mass.as(T.units.Mass.kg);
+	const hillRadiusMeters = averageSmaMeters * Math.pow(totalMassKg / (3 * starMassKg), 1 / 3);
+	const k = Math.abs(smaMeters - nextSmaMeters) / hillRadiusMeters;
 	
 	if (k > settings.planet_orbit_migration_hill_safety_factor)
 		return;
 
-	const massRatio = planet.mass.as(T.units.Mass.M_Earth) / nextPlanet.mass.as(T.units.Mass.M_Earth);
-	
-	const outcomeRoll = prng();
-	const OUTCOME_MERGE = 'Merge';
-	const OUTCOME_EJECT = 'Eject';
-	const OUTCOME_SHIFT = 'Shift';
-	let determinedOutcome = OUTCOME_SHIFT;
+	const seedA = planet.genData?.seed || 'pA';
+	const seedB = nextPlanet.genData?.seed || 'pB';
+	const pairKey = seedA < seedB ? `${seedA}+${seedB}` : `${seedB}+${seedA}`;
 
-	if (!isFinalStep) {
-		if		(outcomeRoll < 0.2)	determinedOutcome = OUTCOME_MERGE; // 20% Merging
-		else if (outcomeRoll < 0.5) determinedOutcome = OUTCOME_EJECT; // 30% Ejection
-		else						determinedOutcome = OUTCOME_SHIFT; // 50% Scattering
-	}
-	else {
-		// Forced catastrophic finalization on the last step to ensure long-term system stability
-		determinedOutcome = outcomeRoll < 0.5 ? OUTCOME_MERGE : OUTCOME_EJECT;
-	}
+	prng.scope(['encounter', pairKey, step], () => {
+		const massRatio = planet.mass.as(T.units.Mass.M_Earth) / nextPlanet.mass.as(T.units.Mass.M_Earth);
+		
+		const outcomeRoll = prng();
+		const OUTCOME_MERGE = 'Merge';
+		const OUTCOME_EJECT = 'Eject';
+		const OUTCOME_SHIFT = 'Shift';
+		let determinedOutcome = OUTCOME_SHIFT;
 
-	switch (determinedOutcome) {
-		case OUTCOME_MERGE:
-			mergePlanets(planet, nextPlanet);
-			break;
+		if (!isFinalStep) {
+			if		(outcomeRoll < 0.2)	determinedOutcome = OUTCOME_MERGE; // 20% Merging
+			else if (outcomeRoll < 0.5) determinedOutcome = OUTCOME_EJECT; // 30% Ejection
+			else						determinedOutcome = OUTCOME_SHIFT; // 50% Scattering
+		}
+		else {
+			// Forced catastrophic finalization on the last step to ensure long-term system stability
+			determinedOutcome = outcomeRoll < 0.5 ? OUTCOME_MERGE : OUTCOME_EJECT;
+		}
 
-		case OUTCOME_EJECT:
-			if (massRatio < 1) {
-				// Recipient is lighter: 'planet' gets ejected, 'nextPlanet' undergoes a minor compensatory shift
-				if (!isFinalStep) {
-					nextPlanet.sma.value *= prng.range(Math.pow(0.9, massRatio), Math.pow(1.1, massRatio)); 
+		switch (determinedOutcome) {
+			case OUTCOME_MERGE:
+				mergePlanets(planet, nextPlanet, planetRngMap);
+				break;
+
+			case OUTCOME_EJECT:
+				if (massRatio < 1) {
+					// Recipient is lighter: 'planet' gets ejected, 'nextPlanet' undergoes a minor compensatory shift
+					if (!isFinalStep) {
+						nextPlanet.sma.value *= prng.range(Math.pow(0.9, massRatio), Math.pow(1.1, massRatio)); 
+					}
+					else {
+						nextPlanet.sma.value = prng.range(planet.sma.value, nextPlanet.sma.value);
+					}
+					planet.genData.status = T.migrationStatus.Ejected;
+					planet.sma = new T.Value(Infinity, T.units.Dist.AU);
+						
+				} else {
+					// Recipient is heavier: 'nextPlanet' gets ejected, 'planet' shifts
+					if (!isFinalStep) {
+						planet.sma.value *= prng.range(Math.pow(0.9, 1 / massRatio), Math.pow(1.1, 1 / massRatio)); 
+					}
+					else {
+						planet.sma.value = prng.range(planet.sma.value, nextPlanet.sma.value);
+					}
+					nextPlanet.genData.status = T.migrationStatus.Ejected;
+					nextPlanet.sma = new T.Value(Infinity, T.units.Dist.AU);
+				}
+				break;
+
+			case OUTCOME_SHIFT:
+				// Orbital scattering dynamics based on mass ratios
+				if (massRatio < 1) {
+					planet.sma.value *= prng.range(Math.pow(0.7, 1 - massRatio), Math.pow(1.3, 1 - massRatio));
+					nextPlanet.sma.value *= prng.range(Math.pow(0.7, massRatio), Math.pow(1.3, massRatio));
 				}
 				else {
-					nextPlanet.sma.value = prng.range(planet.sma.value, nextPlanet.sma.value);
+					planet.sma.value *= prng.range(Math.pow(0.7, 1 / massRatio), Math.pow(1.3, 1 / massRatio));
+					nextPlanet.sma.value *= prng.range(Math.pow(0.7, 1 - (1 / massRatio)), Math.pow(1.3, 1 - (1 / massRatio)));
 				}
-				planet.genData.status = T.migrationStatus.Ejected;
-				planet.sma = new T.Value(Infinity, T.units.Dist.AU);
-					
-			} else {
-				// Recipient is heavier: 'nextPlanet' gets ejected, 'planet' shifts
-				if (!isFinalStep) {
-					planet.sma.value *= prng.range(Math.pow(0.9, 1 / massRatio), Math.pow(1.1, 1 / massRatio)); 
-				}
-				else {
-					planet.sma.value = prng.range(planet.sma.value, nextPlanet.sma.value);
-				}
-				nextPlanet.genData.status = T.migrationStatus.Ejected;
-				nextPlanet.sma = new T.Value(Infinity, T.units.Dist.AU);
-			}
-			break;
-
-		case OUTCOME_SHIFT:
-			// Orbital scattering dynamics based on mass ratios
-			if (massRatio < 1) {
-				planet.sma.value *= prng.range(Math.pow(0.7, 1 - massRatio), Math.pow(1.3, 1 - massRatio));
-				nextPlanet.sma.value *= prng.range(Math.pow(0.7, massRatio), Math.pow(1.3, massRatio));
-			}
-			else {
-				planet.sma.value *= prng.range(Math.pow(0.7, 1 / massRatio), Math.pow(1.3, 1 / massRatio));
-				nextPlanet.sma.value *= prng.range(Math.pow(0.7, 1 - (1 / massRatio)), Math.pow(1.3, 1 - (1 / massRatio)));
-			}
-			break;
-	}
-}
-
-/**
- * Calculates the mutual Hill sphere radius between two adjacent planetary bodies.
- * 
- * @param {T.Planet} planet1 - First planetary body.
- * @param {T.Planet} planet2 - Second planetary body.
- * @param {T.Star|T.BinaryStar} star - The host stellar system gravitational center.
- * 
- * @returns {T.Value} The mutual Hill radius (unit: `Dist`).
- */
-function getMutualHillSphere(planet1, planet2, star) {
-	const sma1Meters = planet1.sma.as(T.units.Dist.m);
-	const sma2Meters = planet2.sma.as(T.units.Dist.m);
-	const mass1Kg = planet1.mass.as(T.units.Mass.kg);
-	const mass2Kg = planet2.mass.as(T.units.Mass.kg);
-	const starMassKg = star.mass.as(T.units.Mass.kg);
-
-	// Mass-weighted average semi-major axis
-	//const weightedAverageSma = (sma1Meters * mass1Kg + sma2Meters * mass2Kg) / (mass1Kg + mass2Kg);
-	const smaAverage = (sma1Meters + sma2Meters) / 2;
-	const hillRadiusMeters = smaAverage * Math.pow((mass1Kg + mass2Kg) / (3 * starMassKg), 1 / 3);
-	
-	return new T.Value(hillRadiusMeters, T.units.Dist.m);
+				break;
+		}
+	});
 }
 
 /**
@@ -307,7 +341,18 @@ function getMutualHillSphere(planet1, planet2, star) {
  * @param {T.Planet} recipient - The surviving planet absorbing the mass.
  * @param {T.Planet} donor - The consumed planet being destroyed.
  */
-function mergePlanets(recipient, donor) {
+function mergePlanets(recipient, donor, planetRngMap = undefined) {
+	// If donor is more massive than recipient, preserve the dominant body's seed & name identity
+	if (donor.mass.value > recipient.mass.value) {
+		if (donor.genData?.seed) {
+			recipient.genData.seed = donor.genData.seed;
+		}
+		recipient.name = donor.name;
+		if (planetRngMap && planetRngMap.has(donor)) {
+			planetRngMap.set(recipient, planetRngMap.get(donor));
+		}
+	}
+
 	// Conservation of momentum approximation for Semi-Major Axis
 	recipient.sma.value = (recipient.sma.value * recipient.mass.value + donor.sma.value * donor.mass.value) / (recipient.mass.value + donor.mass.value);
 	recipient.genData.impacts += donor.genData.impacts + 1;

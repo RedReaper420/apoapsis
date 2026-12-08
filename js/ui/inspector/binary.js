@@ -2,7 +2,8 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
-import generateOrbitSection from "./orbit.js";
+import { getBodyRole } from "../../data/body-role.js";
+import generateOrbitSection, { generateMutualOrbitSection } from "./orbit.js";
 
 /**
  * Generates an inspector profile for a binary system.
@@ -15,6 +16,8 @@ export default function generateBinaryProfile(body) {
 	const binary = document.importNode(template_binary.content, true);
 
 	//#region || GENERAL
+
+		binary.querySelector('#bodyRole').textContent = getBodyRole(body);
 
 		//#region | Bodies names & icons
 		const body1 = binary.querySelector('#body1');
@@ -59,12 +62,13 @@ export default function generateBinaryProfile(body) {
 		bodyMassKg.innerText = body.mass.as(T.units.Mass.kg).toExponential(3).replace('+','') + ' kg';
 		//#endregion
 
-		//#region | Binary mass ratio
-		const binaryMassRatio = binary.querySelector('#binaryMassRatio');
-		const binaryMassRatioBar = binary.querySelector('#binaryMassRatioBar');
-		const binaryRatio = body.primary.mass.as(T.units.Mass.kg) / body.mass.as(T.units.Mass.kg) ;
-		binaryMassRatio.innerText = binaryRatio.toFixed(2) + '+' + (1 - binaryRatio).toFixed(2);
-		binaryMassRatioBar.style.width = (binaryRatio * 100).toFixed(2) + '%';
+		//#region | Mass split and ratio
+		const primaryMass = body.primary.mass.as(T.units.Mass.kg);
+		const secondaryMass = body.secondary.mass.as(T.units.Mass.kg);
+		const primaryShare = 100 * primaryMass / (primaryMass + secondaryMass);
+		binary.querySelector('#binaryMassSplit').textContent = `${primaryShare.toFixed(1)}% + ${(100 - primaryShare).toFixed(1)}%`;
+		binary.querySelector('#binaryMassSplitBar').style.width = `${primaryShare}%`;
+		binary.querySelector('#binaryMassRatio').textContent = (secondaryMass / primaryMass).toPrecision(3);
 		//#endregion
 	
 	//#endregion
@@ -72,13 +76,9 @@ export default function generateBinaryProfile(body) {
 	//#region || ORBIT
 
 		const orbitPlaceholder = binary.querySelector('#orbitPlaceholder');
-		if (body.parentBody !== null) {
-			const orbit = generateOrbitSection(body);
-			orbitPlaceholder.replaceWith(orbit);
-		}
-		else {
-			orbitPlaceholder.remove();
-		}
+		orbitPlaceholder.before(generateMutualOrbitSection(body));
+		if (body.parentBody) orbitPlaceholder.replaceWith(generateOrbitSection(body));
+		else orbitPlaceholder.remove();
 
 	//#endregion
 

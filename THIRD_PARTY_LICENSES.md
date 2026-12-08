@@ -16,7 +16,10 @@ This project incorporates components from the following open-source projects and
   * **Original Work:** Copyright (c) 2010 Johannes Baagøe (MIT License)
   * **Derivative Work:** Copyright (c) 2017-2020 W. "Mac" McMeans (3-Clause BSD License)
   * **Source:** https://github.com/macmcmeans/aleaPRNG
-  * **Note:** Modified by [@RedReaper420](https://github.com/RedReaper420) to return float and added module exports.
+  * **Note:** Modified by [@RedReaper420](https://github.com/RedReaper420): 
+    * Added module exports.
+    * Always returns floats.
+    * Added states handling.
 
 * **cycle.js**
   * **Author:** Douglas Crockford
@@ -30,3 +33,15 @@ This project incorporates components from the following open-source projects and
 
 * **Event Bus**
   * **Author:** Mohsen Fallahnejad (GitHub: [@mohsenfallahnjd](https://github.com/mohsenfallahnjd))
+
+* **Three.js**
+  * **Authors:** Ricardo Cabello (mrdoob) and Three.js contributors
+  * **License:** MIT License
+  * **Source:** https://github.com/mrdoob/three.js
+
+### Data
+
+* **Sonora Bobcat evolutionary tracks** by Mark Marley and collaborators, 2021.
+  * **Source:** [Sonora Bobcat, Zenodo](https://doi.org/10.5281/zenodo.5063476), table `nc+0.0_co1.0_mass`.
+  * **License:** [Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/).
+  * **Adaptation:** Apoapsis embeds selected temperature samples and interpolates over mass and age.

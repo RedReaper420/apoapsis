@@ -2,6 +2,7 @@
 import * as T from "../../data/types.js";
 import * as utils from "../../utils/utils.js";
 
+import { getBodyRole } from "../../data/body-role.js";
 import generateOrbitSection from "./orbit.js";
 
 /**
@@ -24,6 +25,7 @@ export default function generateStarProfile(body) {
 		//#region | Body type
 		const bodyType = star.querySelector('#bodyType');
 		bodyType.innerText = '☀️ Star';
+		star.querySelector('#bodyRole').textContent = getBodyRole(body);
 		//#endregion
 
 		//#region | Spectral class
@@ -41,18 +43,6 @@ export default function generateStarProfile(body) {
 
 		const bodyMassKg = star.querySelector('#bodyMassKg');
 		bodyMassKg.innerText = body.mass.as(T.units.Mass.kg).toExponential(3).replace('+','') + ' kg';
-		//#endregion
-
-		//#region | Binary mass fraction
-		const binaryMassFractionRow = star.querySelector('#binaryMassFractionRow');
-		if (body.parentBody instanceof T.Binary) {
-			const binaryMassFraction = star.querySelector('#binaryMassFraction');
-			const binaryFraction = body.mass.as(T.units.Mass.kg) / body.parentBody.mass.as(T.units.Mass.kg);
-			binaryMassFraction.innerText = `${(binaryFraction * 100).toFixed(1)}%${binaryFraction < 0.5 ? ` (1:${(1 / binaryFraction).toFixed(1)})`: ''}`;
-		}
-		else {
-			binaryMassFractionRow.remove();
-		}
 		//#endregion
 
 		//#region | Radius
@@ -81,6 +71,13 @@ export default function generateStarProfile(body) {
 		);
 		rotationPeriodValue.innerText = rotationFit.value.toFixed(1);
 		rotationPeriodUnit.innerText = rotationFit.unit;
+		//#endregion
+
+		//#region | Axial tilt
+		const axialTilt = star.querySelector('#axialTilt');
+		if (axialTilt) {
+			axialTilt.innerText = utils.radToDeg(body.axialTilt ?? 0).toFixed(2) + '°';
+		}
 		//#endregion
 
 	//#endregion

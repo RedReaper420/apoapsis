@@ -11,12 +11,22 @@ import * as starGen from "./star-gen.js";
  * @param {T.System} system	- The core system instance (containing configuration rules).
  * @param {T.Star|T.BinaryStar|null} parentFormation - Parent hierarchical component, or null if generating system baseline.
  * @param {Array<T.Star|T.BinaryStar>} starsArray - Target array reference accumulating system components.
+ * @param {string} [formationId] - Stable hierarchical identifier for deterministic sub-seeding.
  */
-export function generateStarFormation(system, parentFormation = null, starsArray) {
-	if (decideStarBinary(system.settings.star_binary_chance) === false) {
+export function generateStarFormation(system, parentFormation = null, starsArray, formationId = undefined) {
+	const resolvedId = formationId ?? (parentFormation === null ? 'star:primary' : 'star:secondary');
+
+	const isBinary = prng.scope([resolvedId, 'binary-decision'], () =>
+		decideStarBinary(system.settings.star_binary_chance)
+	);
+
+	if (isBinary === false) {
 		// Single star decided and generated.
-		const star = starGen.generateStar(system.settings, parentFormation);
-		appendStarFormation(system, star, parentFormation, starsArray);
+		const starId = `${resolvedId}:A`;
+		const star = prng.scope(starId, () =>
+			starGen.generateStar(system.settings, parentFormation, 1.0, starId)
+		);
+		appendStarFormation(system, star, parentFormation, starsArray, resolvedId);
 	}
 	else {
 		// Binary star decided.
@@ -34,18 +44,30 @@ export function generateStarFormation(system, parentFormation = null, starsArray
 
 		if (isBinaryAllowed) {
 			// Binary star generated.
-			const primary = starGen.generateStar(system.settings, parentFormation);
-			const secondary = starGen.generateStar(system.settings, primary);
-			const sma = generateStarSeparation(primary.mass, secondary.mass, true);
+			const primaryId = `${resolvedId}:A`;
+			const secondaryId = `${resolvedId}:B`;
+			const primary = prng.scope(primaryId, () =>
+				starGen.generateStar(system.settings, parentFormation, 1.0, primaryId)
+			);
+			const secondary = prng.scope(secondaryId, () =>
+				starGen.generateStar(system.settings, primary, 1.0, secondaryId)
+			);
+			const sma = prng.scope([resolvedId, 'close-separation'], () =>
+				generateStarSeparation(primary.mass, secondary.mass, true)
+			);
 
 			const binary = new T.BinaryStar(primary, secondary, sma);
-			appendStarFormation(system, binary, parentFormation, starsArray);
+			binary.genId = `${resolvedId}:AB`;
+			appendStarFormation(system, binary, parentFormation, starsArray, resolvedId);
 		}
 		else {
 			// Single star generated (fallback).
 			const SINGLE_FALLBACK_MASS_MULTIPLIER = 0.5;
-			const star = starGen.generateStar(system.settings, parentFormation, SINGLE_FALLBACK_MASS_MULTIPLIER);
-			appendStarFormation(system, star, parentFormation, starsArray);
+			const starId = `${resolvedId}:A`;
+			const star = prng.scope(starId, () =>
+				starGen.generateStar(system.settings, parentFormation, SINGLE_FALLBACK_MASS_MULTIPLIER, starId)
+			);
+			appendStarFormation(system, star, parentFormation, starsArray, resolvedId);
 		}
 	}
 }
@@ -78,8 +100,9 @@ export function decideStarBinary(binaryChance) {
  * @param {T.Star|T.BinaryStar} starFormation - The single star or binary pair being appended.
  * @param {T.Star|T.BinaryStar|null} parentFormation - The parent gravitational center, or null if it's the system's origin.
  * @param {Array<T.Star|T.BinaryStar>} starsArray - Reference to the list tracking all stars.
+ * @param {string} [formationId='star:primary'] - Hierarchical formation identifier.
  */
-function appendStarFormation(system, starFormation, parentFormation, starsArray) {
+function appendStarFormation(system, starFormation, parentFormation, starsArray, formationId = 'star:primary') {
 	if (parentFormation === null) {
 		// Appending the primary star formation to the system's origin
 		starFormation.sma = new T.Value(0, T.units.Dist.m);
@@ -88,7 +111,9 @@ function appendStarFormation(system, starFormation, parentFormation, starsArray)
 	else {
 		// Appending the secondary star formation to the primary star formation
 		starFormation.parentBody = parentFormation;
-		starFormation.sma = generateStarSeparation(parentFormation.mass, starFormation.mass, false)
+		starFormation.sma = prng.scope([formationId, 'wide-separation'], () =>
+			generateStarSeparation(parentFormation.mass, starFormation.mass, false)
+		);
 		parentFormation.bodies.push(starFormation);
 	}
 

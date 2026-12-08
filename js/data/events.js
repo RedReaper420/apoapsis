@@ -3,6 +3,7 @@ const events = Object.freeze({
 	Generator: Object.freeze({
 		Generation: Object.freeze({
 			Start:			'generator:generation_start',
+			StopFilter:		'generator:generation_stop_filter',
 			Completed:		'generator:generation_completed',
 		}),
 		
@@ -41,6 +42,8 @@ const events = Object.freeze({
 
 			Planet: Object.freeze({
 				amountMultiplier:		'settings_planet_amount_multiplier',
+				diskSolidMassMultiplier:	'settings_planet_disk_solid_mass_multiplier',
+				diskWaterIceMultiplier:		'settings_planet_disk_water_ice_multiplier',
 				bonusGiantImpactChance:	'settings_planet_bonus_giant_impact_chance',
 				maxBonusGiantImpacts:	'settings_planet_max_bonus_giant_impacts',
 				binaryChance: 			'settings_planet_binary_chance',
@@ -57,6 +60,7 @@ const events = Object.freeze({
 	UI: Object.freeze({
 		ButtonClick:	'ui_button_click',
 		SettingToggle:	'ui_setting_toggle',
+		ViewModeChange: 'ui_view_mode_change',
 		SettingsOverlayToggle: 'ui_settings_overlay_toggle',
 	}),
 });

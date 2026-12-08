@@ -1,5 +1,6 @@
 
-import { Orbit } from "../data/types.js";
+import { Orbit, Body } from "../data/types.js";
+import * as utils from "../utils/utils.js";
 
 /**
  * Calculates the eccentric anomaly E using the Newton-Raphson method for M = E - e * sin(E)
@@ -24,12 +25,14 @@ function solveKepler(M, e, tolerance = 1e-7) {
 }
 
 /**
- * Calculates a body's position using Keplerian elements, mean motion, and time.
+ * Calculates a body's position using Keplerian elements, mean motion, and time,
+ * oriented relative to the parent body's equatorial plane.
  * @param {Orbit} elements 
  * @param {number} timeInSeconds 
- * @returns 
+ * @param {Body|null} [parentBody=null] 
+ * @returns {{ x: number, y: number, z: number }}
  */
-export function getKeplerianPosition(elements, timeInSeconds) {
+export function getKeplerianPosition(elements, timeInSeconds, parentBody = null) {
 	const { a, e, i, Omega, w, M0, n } = elements;
 	
 	// Mean anomaly M(t)
@@ -39,18 +42,16 @@ export function getKeplerianPosition(elements, timeInSeconds) {
 	// Eccentric anomaly E
 	const E = solveKepler(M, e);
 
-	// True anomaly nu & radius vector r
+	// True anomaly nu & coordinates on orbital plane (x_orb, y_orb, 0)
 	const sinE = Math.sin(E);
 	const cosE = Math.cos(E);
-	const r = a * (1 - e * cosE);
+	const sqrtOneMinusESq = Math.sqrt(1 - e * e);
 
-	const nu = Math.atan2(Math.sqrt(1 - e * e) * sinE, cosE - e);
+	const xOrb = a * (cosE - e);
+	const yOrb = a * sqrtOneMinusESq * sinE;
+	const nu = Math.atan2(sqrtOneMinusESq * sinE, cosE - e);
 
-	// Coordinates on orbital plane (x_orb, y_orb, 0)
-	const xOrb = r * Math.cos(nu);
-	const yOrb = r * Math.sin(nu);
-
-	// Euler rotation matrix for spatial coordinates (3-1-3: Omega -> i -> w)
+	// Euler rotation matrix for spatial coordinates in parent equatorial frame (3-1-3: Omega -> i -> w)
 	const cosO = Math.cos(Omega), sinO = Math.sin(Omega);
 	const cosi = Math.cos(i),     sini = Math.sin(i);
 	const cosw = Math.cos(w),     sinw = Math.sin(w);
@@ -67,9 +68,19 @@ export function getKeplerianPosition(elements, timeInSeconds) {
 	const y = xOrb * Py + yOrb * Qy;
 	const z = xOrb * Pz + yOrb * Qz;
 
+	if (parentBody) {
+		const parentEqNormal = utils.getEquatorialNormal(parentBody);
+		const rotated = utils.rotateFromZAxis({ x, y, z }, parentEqNormal);
+		rotated.E = E;
+		rotated.nu = nu;
+		return rotated;
+	}
+
 	return { 
 		x: x, 
 		y: y, 
-		z: z 
+		z: z,
+		E: E,
+		nu: nu
 	};
 }

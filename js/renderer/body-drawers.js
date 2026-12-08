@@ -1,5 +1,7 @@
 
+import * as THREE from "../dependencies/three.module.min.js";
 import * as T from "../data/types.js";
+import * as utils from "../utils/utils.js";
 
 import drawTrail from "./body-drawers/trail.js";
 import drawOrbit from "./body-drawers/orbit.js";
@@ -14,14 +16,48 @@ import drawPlanet from "./body-drawers/planet.js";
 
 import drawRings from "./body-drawers/rings.js";
 import drawAtmosphere from "./body-drawers/atmosphere.js";
+import drawAurora from "./body-drawers/aurora.js";
 import drawLighting from "./body-drawers/lighting.js";
+
+const _zAxis = new THREE.Vector3(0, 0, 1);
+const _tiltAxisVec = new THREE.Vector3();
+
+/**
+ * Computes a quaternion that tilts the local +Z axis (0, 0, 1) to align with the body's
+ * prograde-hemisphere equatorial normal, avoiding 180-deg flip singularities.
+ *
+ * @param {T.Body} body
+ * @param {THREE.Quaternion} targetQuat
+ * @returns {THREE.Quaternion}
+ */
+export function getBodyTiltQuaternion(body, targetQuat = new THREE.Quaternion()) {
+	if (!body?.rotationAxis) {
+		return targetQuat.identity();
+	}
+
+	const eqNormal = utils.getEquatorialNormal(body);
+	_tiltAxisVec.set(eqNormal.x, eqNormal.y, eqNormal.z);
+	if (_tiltAxisVec.lengthSq() > 1e-12) {
+		_tiltAxisVec.normalize();
+		targetQuat.setFromUnitVectors(_zAxis, _tiltAxisVec);
+	} else {
+		targetQuat.identity();
+	}
+
+	return targetQuat;
+}
 
 /**
  * 
  * @param {T.Body} body 
  */
 export function setDrawFunctions(body, renderer) {
-	body.renderer = renderer;
+	Object.defineProperty(body, 'renderer', {
+		value: renderer,
+		enumerable: false,
+		writable: true,
+		configurable: true
+	});
 
 	body.updateVisualState = updateVisualState;
 	body.drawOverlays = drawOverlays;
@@ -39,6 +75,7 @@ export function setDrawFunctions(body, renderer) {
 
 	body.drawRings = drawRings;
 	body.drawAtmosphere = drawAtmosphere;
+	body.drawAurora = drawAurora;
 	body.drawLighting = drawLighting;
 
 	body.drawHint = drawHint;
@@ -62,86 +99,40 @@ function updateVisualState() {
 function isOffscreen() {
 	const coords = this.position.screen;
 	const rend = this.renderer;
-	return Math.hypot(coords.x, coords.y) > Math.max(rend.canvas.width, rend.canvas.height) * 50;
+	return Math.hypot(coords.x, coords.y) > Math.max(rend.screenWidth, rend.screenHeight) * 50;
 }
 
-/** Draws everything that belongs behind the bodies: orbits, trails, habitable zones and fields. */
+/** Updates 3D overlays: orbits, trails, habitable zones and magnetic fields. */
 function drawOverlays() {
-	const rend = this.renderer;
-
-	if (isOffscreen.call(this))
-		return;
-
-	switch (rend.setting_drawTrails) {
-		case 0:
-			// No orbit, no trail
-			break;
-		case 1:
-			// Orbit
-			this.drawOrbit();
-			break;
-		case 2:
-			// Trail
-			this.drawTrail();
-			break;
-	}
-
-	// Habitable zone
-	if (rend.setting_showHabitableZone)
-		this.drawHabitableZone();
-
-	// Magnetosphere
-	if (rend.setting_showMagnetospheres)
-		this.drawMagneticField();
+	this.drawOrbit();
+	this.drawTrail();
+	this.drawHabitableZone();
+	this.drawMagneticField();
 }
 
 function drawBody() {
 	const rend = this.renderer;
-	const ctx = rend.ctx;
-	const bodyCtx = rend.bodyCtx;
+	const b3d = rend.getBody3D(this);
 
-	if (isOffscreen.call(this))
+	const invScale = 1 / rend.metersPerPixel;
+	b3d.group.position.set(
+		this.position.relative.x * invScale,
+		this.position.relative.y * invScale,
+		(this.position.relative.z ?? 0) * invScale
+	);
+
+	if (isOffscreen.call(this)) {
+		b3d.group.visible = false;
 		return;
-
-	// Drawing body parts on a body canvas
-	bodyCtx.clearRect(0, 0, bodyCtx.canvas.width, bodyCtx.canvas.height);
-
-	// Barycenter
-	this.drawBarycenter();
-
-	// Star
-	this.drawStar(rend.simTimeSeconds);
-
-	// Planet
-	this.drawPlanet(rend.simTimeSeconds);
-
-	// Atmosphere
-	if (rend.setting_showAtmospheres)
-		this.drawAtmosphere();
-
-	// Light & shadow
-	this.drawLighting();
-
-	// Rings
-	this.drawRings();
-	
-	ctx.drawImage(rend.bodyCanvas, 0, 0);
-
-	/*
-	// System outline
-	if (this.sim.isSystem) {
-		ctx.save();
-			ctx.setLineDash([5, 5]);
-			const opacity = 0.1 + 0.4 * Math.min(1, rend.metersPerPixel / (rend.systemBroadViewScale * 2));
-			ctx.strokeStyle = `rgba(255, 255, 255, ${opacity})`;
-			ctx.lineWidth = 1;
-			ctx.beginPath();
-				ctx.arc(coords.x, coords.y, this.sim.system_vis * 1.25, 0, Math.PI * 2);
-			ctx.closePath();
-			ctx.stroke();
-		ctx.restore();
 	}
-	*/
-	
+	b3d.group.visible = true;
+
+	this.drawBarycenter();
+	this.drawStar(rend.simTimeSeconds);
+	this.drawPlanet(rend.simTimeSeconds);
+	this.drawLighting();
+	this.drawAtmosphere(rend.simTimeSeconds);
+	this.drawAurora(rend.simTimeSeconds);
+	this.drawRings();
 	this.drawHint();
 }

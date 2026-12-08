@@ -7,8 +7,9 @@
 	<meta name="author" content="GitHub@RedReaper420, GitHub@Vector-Graphics">
 	<link rel="shortcut icon" href="./img/favicon.png">
 	<link rel="stylesheet" href="./toastify.css">
-	<link rel="stylesheet" href="./style.css?v=1.2.2">
-	<script type="module" src="./js/main.js?v=1.2.2"></script>
+	<link rel="stylesheet" href="./style.css?v=2.0.0">
+	<link rel="stylesheet" id="schematic-styles" href="./schematic.css">
+	<script type="module" src="./js/main.js?v=2.0.0"></script>
 </head>
 
 <body>
@@ -17,6 +18,7 @@
 		<div class="ui bar top left small">
 			<div class="group">
 				<button name="generate">♻️ Generate</button>
+				<button type="button" name="stopFiltering" hidden disabled>⛔ Stop filter</button>
 
 				<span class="tooltip btn"><button class="toggle" name="settings">⚙️</button><span class="tooltiptext top">Generation settings</span></span>
 
@@ -31,6 +33,11 @@
 					name="systemLoader"
 					accept="application/json"
 				/>
+				<div class="group" role="group" aria-label="System view">
+					<button type="button" class="toggle on" name="normalView" data-view="normal" aria-pressed="true" aria-controls="simCanvas">Normal view</button>
+					<button type="button" class="toggle" name="topDownView" data-view="top-down" aria-pressed="false" aria-controls="simCanvas">Top-down view</button>
+					<button type="button" class="toggle" name="sideView" data-view="side" aria-pressed="false" aria-controls="schematic-view">Schematic view</button>
+				</div>
 			</div>
 		</div>
 		<div class="ui bar top right small">
@@ -82,7 +89,7 @@
 			<button class="toggle" name="pause">⏸️</button>
 
 			<label for="warpSlider">Time Warp:</label>
-			<input type="range" id="warpSlider" min="0" max="10" step="0.05" value="4.5">
+			<input type="range" id="warpSlider">
 			<span id="warpDisplay" class="val">1 day/sec</span>
 
 			<span style="user-select: none;">|</span>
@@ -91,29 +98,35 @@
 		</div>
 		
 		<div class="group">
-			<span class="tooltip btn"><button class="toggle on" name="setting_enableLighting">🌗</button><span class="tooltiptext">Toggles the shading of planets.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_surfaceLock">🔒</button><span class="tooltiptext">Surface lock: Locks the camera to the tracked body's rotation.</span></span>
 
-			<span class="tooltip btn"><button class="toggle on" name="setting_applyHDR">💡</button><span class="tooltiptext">Toggles the increasing of brightness for dim light.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_enableLighting">🌗</button><span class="tooltiptext">Toggles planet shading.</span></span>
 
-			<span class="tooltip btn"><button class="toggle on" name="setting_showMagnetospheres">🧲</button><span class="tooltiptext">Toggles the display of magnetic fields.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_applyHDR">💡</button><span class="tooltiptext">Toggles brightness boost for dim light.</span></span>
 
-			<span class="tooltip btn"><button class="toggle on" name="setting_showAtmospheres">☁️</button><span class="tooltiptext">Toggles the atmosphere display.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_enableBloom">✨</button><span class="tooltiptext">Toggles the bloom effect.</span></span>
 
-			<span class="tooltip btn"><button class="toggle" name="setting_showGrid">🌐</button><span class="tooltiptext">Toggles the space grid display.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_showMagnetospheres">🧲</button><span class="tooltiptext">Toggles magnetic fields.</span></span>
 
-			<span class="tooltip btn"><button class="toggle" name="setting_showHabitableZone">🌱</button><span class="tooltiptext">Toggles the star's habitable zone display.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_showAtmospheres">☁️</button><span class="tooltiptext">Toggles atmospheres.</span></span>
 
-			<span class="tooltip btn"><button class="toggle on" name="setting_showStarsCorona">🔆</button><span class="tooltiptext">Toggles the star's corona display.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_showAuroras" aria-label="Toggle auroras">🌌</button><span class="tooltiptext">Toggles auroras.</span></span>
 
-			<span class="tooltip btn"><button class="toggle on" name="setting_trueStarsRotation">🔄</button><span class="tooltiptext">Toggles the star's rotation speed mode (true/constant).</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_showGrid">🌐</button><span class="tooltiptext">Toggles the space grid.</span></span>
+
+			<span class="tooltip btn"><button class="toggle" name="setting_showHabitableZone">🌱</button><span class="tooltiptext">Toggles the habitable zone.</span></span>
+
+			<span class="tooltip btn"><button class="toggle" name="setting_showStarsCorona">🔆</button><span class="tooltiptext">Toggles stellar coronas.</span></span>
+
+			<span class="tooltip btn"><button class="toggle" name="setting_trueStarsRotation">🔄</button><span class="tooltiptext">Toggles realistic star rotation speed.</span></span>
 			
-			<span class="tooltip btn"><button class="toggle on" name="setting_applyScaling">🔍</button><span class="tooltiptext">Toggles the bodies' scale exaggeration while being zoomed out.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_applyScaling">🔍</button><span class="tooltiptext">Toggles exaggerated body scale when zoomed out.</span></span>
 			
-			<span class="tooltip btn"><button class="toggle on" name="setting_showMarkers">🏷️</button><span class="tooltiptext">Toggles the display of markers.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_showMarkers">🏷️</button><span class="tooltiptext">Toggles markers.</span></span>
 
-			<span class="tooltip btn"><button class="multitoggle" data-current-setting="1" data-settings="3" name="setting_drawTrails">💫</button><span class="tooltiptext">Toggles the display of orbits/traces.</span></span>
+			<span class="tooltip btn"><button class="multitoggle" data-settings="3" name="setting_drawTrails">💫</button><span class="tooltiptext">Cycles through orbit and trail display modes.</span></span>
 			
-			<span class="tooltip btn"><button class="toggle on" name="setting_keepUIVisibile">👁️</button><span class="tooltiptext edge right">Toggles the UI fadeout after a moment of inactivity.</span></span>
+			<span class="tooltip btn"><button class="toggle" name="setting_keepUIVisibile">👁️</button><span class="tooltiptext edge right">Toggles auto-hiding the UI when inactive.</span></span>
 		</div>
 	</div>
 
@@ -159,37 +172,150 @@
 
 				<hr style="opacity: 50%;">
 
-				<p style="text-align: justify;"><b>⚠️ Security Warning:</b> Executing untrusted JavaScript can compromise your browser and data. Never paste code from sources you do not explicitly trust.</p>
-				
-				<p>
-					<select id="script-select">
-						<button><selectedcontent></selectedcontent></button>
-
-						<option value="">
-							<span class="script-icon">⚙️</span>
-							<span class="script-name">Select a script</span>
-						</option>
-
-						<div id="select-options"></div>
+				<div class="filter-settings">
+					<label for="filter-mode">Filter mode</label>
+					<select id="filter-mode">
+						<option value="builder">Builder</option>
+						<option value="script">Script</option>
 					</select>
-				</p>
-
-				<label for="predicate">Predicate:</label>
-				<div class="setting-container">
-					<textarea name="predicate" id="predicate" placeholder="if ((body.genData.moonType === T.moonTypes.Binary) && (body.mass.as(T.units.Mass.M_Earth) > 0.5)) { finish(); }"></textarea>
 				</div>
-				
-				<details open><summary>Pre-generation script:</summary>
-					<div class="setting-container">
-						<textarea name="pregen" id="pregen" placeholder="attemptsLimit = 100;"></textarea>
-					</div>
-				</details>
 
-				<details open><summary>Post-generation script:</summary>
-					<div class="setting-container">
-						<textarea name="postgen" id="postgen" placeholder="console.log(this.system);"></textarea>
+				<div id="filter-builder">
+					<template id="filter-any-group-template">
+						<fieldset class="filter-any-group">
+							<legend>Any of these conditions</legend>
+							<div class="filter-any-list"></div>
+							<div class="filter-group-actions">
+								<button type="button" class="filter-add-alternative">Add alternative</button>
+								<button type="button" class="filter-remove-group">Remove group</button>
+							</div>
+						</fieldset>
+					</template>
+					<div class="filter-settings">
+						<label for="filter-target">Find at least one</label>
+						<select id="filter-target"></select>
+						<label for="filter-system-type">System type</label>
+						<select id="filter-system-type"></select>
+						<label for="filter-attempts">Attempt limit</label>
+						<div class="filter-attempts-control">
+							<div class="setting-slider">
+								<div class="setting-slider-track"></div>
+								<input id="filter-attempts" type="range" step="any">
+							</div>
+							<output id="filter-attempt-count" for="filter-attempts" aria-live="off"></output>
+						</div>
 					</div>
-				</details>
+
+					<fieldset class="filter-conditions">
+						<legend>All conditions on the same body</legend>
+						<div id="filter-condition-list"></div>
+						<button id="filter-add-condition" type="button">Add condition</button>
+						<span id="filter-target-message" role="status"></span>
+					</fieldset>
+
+					<div id="filter-moon" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-has-moon" type="checkbox" aria-controls="filter-moon-conditions">
+							Filter moons
+						</label>
+						<fieldset class="filter-conditions" id="filter-moon-conditions" hidden>
+							<legend>All conditions on each counted moon</legend>
+							<div class="filter-settings">
+								<label for="filter-moon-count-operator">Matching moon count</label>
+								<div class="filter-count-control">
+									<select id="filter-moon-count-operator"></select>
+									<input id="filter-moon-count" type="number" min="0" step="1" aria-label="Number of matching moons">
+								</div>
+							</div>
+							<div id="filter-moon-condition-list"></div>
+							<button id="filter-add-moon-condition" type="button">Add moon condition</button>
+						</fieldset>
+					</div>
+
+					<div id="filter-host" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-host-star" type="checkbox" aria-controls="filter-host-conditions">
+							Filter host star
+						</label>
+						<fieldset class="filter-conditions" id="filter-host-conditions" hidden>
+							<legend>All conditions on the same host star</legend>
+							<div class="filter-settings">
+								<label for="filter-host-orbit">Stellar orbit</label>
+								<select id="filter-host-orbit"></select>
+							</div>
+							<div id="filter-host-condition-list"></div>
+							<button id="filter-add-host-condition" type="button">Add host star condition</button>
+						</fieldset>
+					</div>
+
+					<div id="filter-parent" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-parent-body" type="checkbox" aria-controls="filter-parent-conditions">
+							Filter parent body
+						</label>
+						<fieldset class="filter-conditions" id="filter-parent-conditions" hidden>
+							<legend>Conditions on the body the moon orbits</legend>
+							<div class="filter-settings">
+								<label for="filter-parent-type">Orbited body</label>
+								<select id="filter-parent-type"></select>
+							</div>
+							<div id="filter-parent-condition-list"></div>
+							<button id="filter-add-parent-condition" type="button">Add parent body condition</button>
+							<span id="filter-parent-message" role="status"></span>
+						</fieldset>
+					</div>
+
+					<div id="filter-companion" hidden>
+						<label class="filter-relation-toggle">
+							<input id="filter-binary-companion" type="checkbox" aria-controls="filter-companion-conditions">
+							Filter binary companion
+						</label>
+						<fieldset class="filter-conditions" id="filter-companion-conditions" hidden>
+							<legend>Conditions on the other planet in the pair</legend>
+							<div id="filter-companion-condition-list"></div>
+							<button id="filter-add-companion-condition" type="button">Add companion condition</button>
+						</fieldset>
+					</div>
+
+					<div class="filter-result" id="filter-result" hidden>
+						<output id="filter-result-seed" aria-label="Result seed"></output>
+						<button type="button" name="copyFilterSeed">Copy result seed</button>
+					</div>
+				</div>
+
+				<div id="filter-script" hidden>
+					<p style="text-align: justify;"><b>⚠️ Security Warning:</b> Executing untrusted JavaScript can compromise your browser and data. Never paste code from sources you do not explicitly trust.</p>
+
+					<p>
+						<select id="script-select">
+							<button><selectedcontent></selectedcontent></button>
+
+							<option value="">
+								<span class="script-icon">⚙️</span>
+								<span class="script-name">Select a script</span>
+							</option>
+
+							<div id="select-options"></div>
+						</select>
+					</p>
+
+					<label for="predicate">Predicate:</label>
+					<div class="setting-container">
+						<textarea name="predicate" id="predicate" placeholder="if ((body.genData.moonType === T.moonTypes.Binary) && (body.mass.as(T.units.Mass.M_Earth) > 0.5)) { finish(); }"></textarea>
+					</div>
+
+					<details open><summary>Pre-generation script:</summary>
+						<div class="setting-container">
+							<textarea name="pregen" id="pregen" placeholder="attemptsLimit = 100;"></textarea>
+						</div>
+					</details>
+
+					<details open><summary>Post-generation script:</summary>
+						<div class="setting-container">
+							<textarea name="postgen" id="postgen" placeholder="console.log(this.system);"></textarea>
+						</div>
+					</details>
+				</div>
 			</div>
 
 			<div class="tabContent" id="tab_Stars"></div>
@@ -234,6 +360,17 @@
 	</dialog>
 	
 	<canvas id="simCanvas"></canvas>
+	<canvas id="hudCanvas"></canvas>
+	<template id="schematic-template">
+		<section class="schematic-view" aria-label="System schematic">
+			<p class="schematic-scale">Sizes and distances are schematic</p>
+			<div class="schematic-scroll" tabindex="0" role="region" aria-label="System layout">
+				<div class="schematic-viewport">
+					<div class="schematic-chart"></div>
+				</div>
+			</div>
+		</section>
+	</template>
 
 	<!-- Inspector templates -->
 
@@ -245,11 +382,15 @@
 					<td>♋ Binary barycenter</td>
 				</tr>
 				<tr>
-					<th>Body 1</th>
+					<th>Role</th>
+					<td id="bodyRole"></td>
+				</tr>
+				<tr>
+					<th>Primary component</th>
 					<td><span id="body1"></span></td>
 				</tr>
 				<tr>
-					<th>Body 2</th>
+					<th>Secondary component</th>
 					<td><span id="body2"></span></td>
 				</tr>
 				<tr>
@@ -264,13 +405,17 @@
 					</td>
 				</tr>
 				<tr>
-					<th>Binary mass ratio</th>
+					<th>Mass split (primary + secondary)</th>
 					<td>
 						<span class="progressbar">
-							<span class="progressbar-fill" id="binaryMassRatioBar"></span>
+							<span class="progressbar-fill" id="binaryMassSplitBar"></span>
 						</span>
-						<span id="binaryMassRatio"></span>
+						<span id="binaryMassSplit"></span>
 					</td>
+				</tr>
+				<tr>
+					<th>Secondary / primary mass ratio</th>
+					<td id="binaryMassRatio"></td>
 				</tr>
 			</table>
 		</details>
@@ -288,6 +433,10 @@
 				<tr>
 					<th>Body type</th>
 					<td><span id="bodyType"></span></td>
+				</tr>
+				<tr>
+					<th>Role</th>
+					<td id="bodyRole"></td>
 				</tr>
 				<tr>
 					<th>Spectral class</th>
@@ -309,10 +458,6 @@
 						</span>
 					</td>
 				</tr>
-				<tr id="binaryMassFractionRow">
-					<th>Binary mass fraction</th>
-					<td><span id="binaryMassFraction"></span></td>
-				</tr>
 				<tr>
 					<th>Radius</th>
 					<td>
@@ -331,6 +476,10 @@
 				<tr>
 					<th>Rotation period</th>
 					<td><span id="rotationPeriodValue"></span> <span id="rotationPeriodUnit"></span></td>
+				</tr>
+				<tr>
+					<th>Axial tilt</th>
+					<td><span id="axialTilt"></span></td>
 				</tr>
 			</table>
 		</details>
@@ -404,6 +553,14 @@
 					<td><span id="bodyType"></span></td>
 				</tr>
 				<tr>
+					<th>Role</th>
+					<td id="bodyRole"></td>
+				</tr>
+				<tr id="moonOriginRow">
+					<th>Origin</th>
+					<td id="moonOrigin"></td>
+				</tr>
+				<tr>
 					<th>Classification</th>
 					<td><span id="classification"></span></td>
 				</tr>
@@ -420,6 +577,13 @@
 					<th>Life</th>
 					<td><span id="life"></span></td>
 				</tr>
+				<tr id="vegetationColorRow">
+					<th>Vegetation color</th>
+					<td>
+						<span id="vegetationColorBlock">█</span>
+						<span id="vegetationColorValue"></span>
+					</td>
+				</tr>
 			</table>
 		</details>
 
@@ -435,10 +599,6 @@
 							</span>
 						</span>
 					</td>
-				</tr>
-				<tr id="binaryMassFractionRow">
-					<th>Binary mass fraction</th>
-					<td><span id="binaryMassFraction"></span></td>
 				</tr>
 				<tr id="parentMassFractionRow">
 					<th>Parent mass fraction</th>
@@ -567,6 +727,10 @@
 					<td><span id="rotationPeriodValue"></span> <span id="rotationPeriodUnit"></span></td>
 				</tr>
 				<tr>
+					<th>Axial tilt</th>
+					<td><span id="axialTilt"></span></td>
+				</tr>
+				<tr>
 					<th>Retrograde rotation</th>
 					<td><span id="rotationRetrograde"></span></td>
 				</tr>
@@ -581,7 +745,7 @@
 		<div id="orbitPlaceholder"></div>
 
 		<details open><summary>Insolation</summary>
-			<table>
+			<table id="distanceInsolation">
 				<tr>
 					<th>Distance to a star</th>
 					<td><span id="starDistance"></span></td>
@@ -607,6 +771,19 @@
 					<td><span id="lightIntensity2"></span></td>
 				</tr>
 			</table>
+			<table id="fluxInsolation">
+				<tr>
+					<th colspan="2">Averaged over the surface and orbits</th>
+				</tr>
+				<tr>
+					<th>Incident stellar flux</th>
+					<td id="incidentStellarFlux"></td>
+				</tr>
+				<tr>
+					<th>Absorbed stellar flux</th>
+					<td id="absorbedStellarFlux"></td>
+				</tr>
+			</table>
 		</details>
 
 		<details open><summary>Surface & Climate</summary>
@@ -618,6 +795,14 @@
 				<tr>
 					<th>Albedo</th>
 					<td><span id="albedo"></span></td>
+				</tr>
+				<tr id="intrinsicHeatRow">
+					<th>Intrinsic heat flux</th>
+					<td><span id="intrinsicHeat"></span></td>
+				</tr>
+				<tr id="tidalHeatRow">
+					<th>Tidal heat flux</th>
+					<td id="tidalHeat"></td>
 				</tr>
 				<tr>
 					<th>Surface temperature</th>
@@ -688,7 +873,7 @@
 					<td><span id="oceanSubstance"></span></td>
 				</tr>
 				<tr>
-					<th>Ocean cover</th>
+					<th>Liquid surface cover</th>
 					<td>
 						<span class="progressbar">
 							<span class="progressbar-fill" id="oceanCoverBar"></span>
@@ -697,7 +882,16 @@
 					</td>
 				</tr>
 				<tr>
-					<th>Ocean depth</th>
+					<th>Ice surface cover</th>
+					<td>
+						<span class="progressbar">
+							<span class="progressbar-fill" id="iceCoverBar"></span>
+						</span>
+						<span id="iceCover"></span>
+					</td>
+				</tr>
+				<tr>
+					<th id="oceanDepthLabel">Ocean depth</th>
 					<td><span id="oceanDepth"></span></td>
 				</tr>
 			</table>
@@ -756,22 +950,35 @@
 			</table>
 		</details>
 
+		<details open id="ringsSection"><summary>Rings</summary>
+			<table id="ringsTable"></table>
+		</details>
+
 		<details open><summary>History</summary>
 			<table id="history">
-				<tr>
-					<th>Age</th>
-					<td><span id="ageValue"></span> <span id="ageUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Giant impacts</th>
-					<td><span id="giantImpacts"></span></td>
-				</tr>
-				<tr id="ringsRadius"></tr>
-				<tr id="ringsMasses"></tr>
-				<tr id="magneticFieldLost"></tr>
-				<tr id="lifeHistory">
-					<th colspan="2">Life history</th>
-				</tr>
+				<tbody>
+					<tr>
+						<th>Age</th>
+						<td><span id="ageValue"></span> <span id="ageUnit"></span></td>
+					</tr>
+					<tr>
+						<th>Giant impacts</th>
+						<td><span id="giantImpacts"></span></td>
+					</tr>
+					<tr id="magneticFieldLostRow">
+						<th>Magnetic field lost</th>
+						<td id="magneticFieldLost"></td>
+					</tr>
+				</tbody>
+				<tbody id="lifeHistory">
+					<tr>
+						<th colspan="2">Life history</th>
+					</tr>
+					<tr id="lifeOriginRow">
+						<th>Origin of life</th>
+						<td id="lifeOrigin"></td>
+					</tr>
+				</tbody>
 			</table>
 		</details>
 	</template>
@@ -780,58 +987,64 @@
 		<details open>
 			<summary>Orbit</summary>
 			<table>
-				<tr>
-					<th id="parentBodyLabel">Parent body</th>
-					<td id="parentBody"></td>
-				</tr>
-				<tr id="binaryMassRatioRow">
-					<th>Binary mass ratio</th>
-					<td><span id="binaryMassRatio"></span></td>
-				</tr>
-				<tr>
-					<th>Orbital period</th>
-					<td><span id="orbitalPeriodValue"></span> <span id="orbitalPeriodUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Mean orbital speed</th>
-					<td><span id="orbitalSpeed"></span></td>
-				</tr>
-				<tr>
-					<th>Semi-major axis</th>
-					<td><span id="smaValue"></span> <span id="smaUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Periapsis</th>
-					<td><span id="periapsisValue"></span> <span id="periapsisUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Apoapsis</th>
-					<td><span id="apoapsisValue"></span> <span id="apoapsisUnit"></span></td>
-				</tr>
-				<tr>
-					<th>Eccentricity</th>
-					<td><span id="eccentricity"></span></td>
-				</tr>
-				<!--
-				<tr>
-					<th>Inclination</th>
-					<td><span id="inclination"></span>°</td>
-				</tr>
-				-->
-				<tr>
-					<th>Retrograde orbit</th>
-					<td><span id="retrogradeOrbit"></span></td>
-				</tr>
-				<tr>
-					<th>Arg. of periapsis</th>
-					<td><span id="argOfPeriapsis"></span></td>
-				</tr>
-				<!--
-				<tr>
-					<th>Longitude of the ascending node</th>
-					<td><span id="longAscNode"></span></td>
-				</tr>
-				-->
+				<tbody data-orbit="identity">
+					<tr>
+						<th data-orbit="center-label">Parent body</th>
+						<td data-orbit="center"></td>
+					</tr>
+					<tr data-orbit="companion-row">
+						<th>Binary companion</th>
+						<td data-orbit="companion"></td>
+					</tr>
+					<tr data-orbit="mass-share-row">
+						<th>Share of total mass</th>
+						<td data-orbit="mass-share"></td>
+					</tr>
+				</tbody>
+				<tbody>
+					<tr>
+						<th>Orbital period</th>
+						<td data-orbit="period"></td>
+					</tr>
+					<tr data-orbit="speed-row">
+						<th>Circular-equivalent speed</th>
+						<td data-orbit="speed"></td>
+					</tr>
+					<tr>
+						<th data-orbit="axis-label">Semi-major axis</th>
+						<td data-orbit="axis"></td>
+					</tr>
+					<tr>
+						<th data-orbit="periapsis-label">Periapsis</th>
+						<td data-orbit="periapsis"></td>
+					</tr>
+					<tr>
+						<th data-orbit="apoapsis-label">Apoapsis</th>
+						<td data-orbit="apoapsis"></td>
+					</tr>
+					<tr>
+						<th>Eccentricity</th>
+						<td data-orbit="eccentricity"></td>
+					</tr>
+				</tbody>
+				<tbody data-orbit="orientation">
+					<tr>
+						<th>Inclination</th>
+						<td data-orbit="inclination"></td>
+					</tr>
+					<tr>
+						<th>Retrograde orbit</th>
+						<td data-orbit="retrograde"></td>
+					</tr>
+					<tr>
+						<th>Arg. of periapsis</th>
+						<td data-orbit="arg-of-periapsis"></td>
+					</tr>
+					<tr>
+						<th>Longitude of the ascending node</th>
+						<td data-orbit="long-asc-node"></td>
+					</tr>
+				</tbody>
 			</table>
 		</details>
 	</template>

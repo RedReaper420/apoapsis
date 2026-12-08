@@ -66,67 +66,77 @@ main {
 
 /*#endregion*/
 
-/*#region Background */
-
-/* Pseudo-elements defaults */
-html::before,
-html::after,
-body::before {
-	content: "";
-	position: fixed;
+#simCanvas {
+	touch-action: none;
+	display: block;
+	position: absolute;
 	inset: 0;
+	z-index: 0;
 }
 
-/* Base pattern layer */
-html::before {
-	z-index: -3;
-
-	background: url("./img/stars.webp") repeat;
-	background-size: 25vw;
+#hudCanvas {
+	pointer-events: none;
+	display: block;
+	position: absolute;
+	inset: 0;
+	z-index: 1;
 }
 
-/* Animated flickering layer */
-html::after {
-	z-index: -2;
+/*#region System side view */
 
-	background: url("./img/stars_mirrored.webp") repeat;
-	background-size: 25vw;
+.side-view-active {
+	display: grid;
+	grid-template:
+		"toolbar toolbar" auto
+		"schematic schematic" minmax(0, 1fr)
+		"navigation inspector" auto
+		/ minmax(0, 1fr) minmax(0, 1fr);
 
-	animation: BkgFlickering 15s infinite linear;
-}
-@keyframes BkgFlickering {
-	0%, 100% { opacity: 0.0; }
-	25%, 75% { opacity: 0.5; }
-	50%      { opacity: 1.0; }
-}
+	& > .barWrapper {
+		grid-area: toolbar;
+		align-items: flex-start;
+		justify-content: space-between;
+	}
 
-/* Scaling in portrait mode */
-@media (orientation: portrait) {
-	html::before,
-	html::after {
-		background-size: 50vh;
+	& .bar.top {
+		position: relative;
+		max-width: 100%;
+	}
+
+	& > :is(.bar.bottom, #simCanvas, #hudCanvas) {
+		display: none;
+	}
+
+	& > .sidePanel {
+		position: relative;
+		top: auto;
+		min-width: 0;
+		margin: 0 0.35rem 0.35rem;
+		transform: none;
+		border: 1px solid var(--col-main-dim);
+		border-radius: var(--corner-radius);
+		--panel-height: min(26vh, 15rem);
+
+		&.left { grid-area: navigation; }
+		&.right { grid-area: inspector; }
+
+		& .panelContent:not(.closed) { width: 100%; }
 	}
 }
 
-/* Background dimming */
-body::before {
-	z-index: -1;
-	
-	background: rgba(0, 0, 0, 33.3%);
+#schematic-view {
+	grid-area: schematic;
+	margin: 0.35rem;
 }
 
 /*#endregion*/
-
-#simCanvas {
-	touch-action: none;
-}
 
 /* UI class (for fade out) */
 .ui {
 	opacity: 1;
 	transition: opacity var(--transition-speed-slow);
 
-	&.hidden {
+	&.hidden:not(:has(button[name="stopFiltering"]:not([hidden]))) {
 		opacity: 0;
 		/* Invisible UI must not swallow canvas clicks/taps. */
 		pointer-events: none;
@@ -142,6 +152,7 @@ body::before {
 
 .bar {
 	position: absolute;
+	z-index: 4;
 
 	display: flex;
 	flex-direction: row;
@@ -212,6 +223,7 @@ body::before {
 
 	position: absolute;
 	top: 50%;
+	z-index: 2;
 
 	display: flex;
 	flex-direction: column;
@@ -360,6 +372,12 @@ button {
 
 	border: 1px solid var(--col-main);
 	border-radius: var(--corner-radius);
+
+	&:disabled {
+		color: var(--col-main-dim);
+		border-color: var(--col-main-dim);
+		cursor: not-allowed;
+	}
 }
 
 .toggle {
@@ -379,6 +397,13 @@ button {
 
 #inspector > div {
 	font-size: 90%;
+}
+
+#inspector .body-description {
+	margin: 0.5em 0.25em 0.75em;
+	line-height: 1.4;
+	overflow-wrap: anywhere;
+	text-align: justify;
 }
 
 /*#region Accordions */
@@ -574,6 +599,7 @@ tr:nth-of-type(2n) {
 #generatorSettings {
 	position: absolute;
 	top: 0;
+	z-index: 3;
 	overflow: hidden;
 
 	width: 100%;
@@ -690,7 +716,135 @@ input[type="checkbox"] {
 .setting-container input {
 	margin: 0;
 	padding: 0;
-	width: 15em;
+	width: 25em;
+}
+
+.numeric-setting,
+.setting-container:has(> input[type="checkbox"]) {
+	display: grid;
+	grid-template-columns: minmax(0, 14em) minmax(5em, 1fr) auto auto;
+	max-width: 38em;
+	margin-inline: auto;
+}
+
+.numeric-setting label,
+.setting-container:has(> input[type="checkbox"]) > label {
+	width: auto;
+}
+
+.setting-container > input[type="checkbox"] {
+	grid-column: 2 / 4;
+	justify-self: start;
+	width: auto;
+}
+
+.setting-values {
+	display: flex;
+	gap: 0.35em;
+}
+
+.setting-values input {
+	font-size: 80%;
+	width: 4.25em;
+	padding: 0.15em 0.25em;
+	font-variant-numeric: tabular-nums;
+}
+
+.setting-slider {
+	--thumb-size: 1em;
+	position: relative;
+	height: 1.75em;
+}
+
+.setting-slider-track {
+	--start: 0%;
+	--end: 0%;
+	position: absolute;
+	inset-inline: calc(var(--thumb-size) / 2);
+	top: 50%;
+	height: 0.3em;
+	transform: translateY(-50%);
+	border-radius: 1em;
+	background: linear-gradient(to right,
+		var(--col-main-dim) var(--start),
+		var(--col-main) var(--start) var(--end),
+		var(--col-main-dim) var(--end));
+	pointer-events: none;
+}
+
+.setting-slider input {
+	appearance: none;
+	position: absolute;
+	inset: 0;
+	width: 100%;
+	height: 100%;
+	border: 0;
+	background: transparent;
+	cursor: pointer;
+}
+
+.setting-slider input:focus-visible {
+	z-index: 1;
+	outline: 1px solid var(--col-main);
+	outline-offset: 0.1em;
+	border-radius: var(--corner-radius);
+	--slider-thumb-color: var(--col-alt);
+	--slider-thumb-shadow: 0 0 0 0.15em var(--col-main-dim);
+}
+
+.setting-slider input::-webkit-slider-thumb {
+	appearance: none;
+	width: var(--thumb-size);
+	height: var(--thumb-size);
+	box-sizing: border-box;
+	border: 1px solid var(--col-background);
+	border-radius: 50%;
+	background: var(--slider-thumb-color, var(--col-main));
+	box-shadow: var(--slider-thumb-shadow, none);
+}
+
+.setting-slider input::-moz-range-thumb {
+	width: var(--thumb-size);
+	height: var(--thumb-size);
+	box-sizing: border-box;
+	border: 1px solid var(--col-background);
+	border-radius: 50%;
+	background: var(--slider-thumb-color, var(--col-main));
+	box-shadow: var(--slider-thumb-shadow, none);
+}
+
+.setting-slider input::-moz-range-track {
+	border: 0;
+	background: transparent;
+}
+
+.setting-slider.paired {
+	cursor: pointer;
+	touch-action: none;
+}
+
+.setting-slider.paired input {
+	pointer-events: none;
+}
+
+@media (max-width: 36rem) {
+	.numeric-setting,
+	.setting-container:has(> input[type="checkbox"]) {
+		grid-template-columns: minmax(0, 1fr) auto auto;
+	}
+
+	.numeric-setting label {
+		grid-column: 1 / -1;
+	}
+
+	.numeric-setting label,
+	.setting-container:has(> input[type="checkbox"]) > label {
+		text-align: left;
+	}
+
+	.setting-container > input[type="checkbox"] {
+		grid-column: auto;
+	}
 }
 
 .reset {
@@ -706,6 +860,127 @@ textarea {
 	background-color: var(--col-background);
 	width: 100%;
 	height: 15em;
+}
+
+.filter-settings {
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	align-items: center;
+	gap: 0.45em 0.8em;
+	max-width: 24em;
+	margin-block: 0.75em;
+}
+
+.filter-attempts-control {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 4.75em;
+	align-items: center;
+	gap: 0.5em;
+}
+
+.filter-attempts-control output {
+	text-align: end;
+	font-variant-numeric: tabular-nums;
+}
+
+.filter-count-control {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 4em);
+	align-items: center;
+	gap: 0.4em;
+}
+
+.filter-count-control > input[type="number"] {
+	width: 100%;
+}
+
+.filter-conditions {
+	min-width: 0;
+	padding: 0.5em 0.7em 0.7em;
+	margin: 0 0 0.75em;
+	border: 1px solid var(--col-main-dim);
+	border-radius: var(--corner-radius);
+}
+
+.filter-any-group {
+	min-width: 0;
+	margin: 0 0 0.6em;
+	padding: 0.4em 0.55em 0.55em;
+	border: 1px solid var(--col-main-dim);
+	border-inline-start-width: 2px;
+	border-radius: var(--corner-radius);
+}
+
+.filter-group-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.4em;
+}
+
+.filter-add-group {
+	margin-inline-start: 0.35em;
+}
+
+.filter-relation-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.45em;
+	margin-bottom: 0.75em;
+}
+
+.filter-condition {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr) minmax(0, 1.8fr) auto;
+	align-items: center;
+	gap: 0.4em;
+	margin-bottom: 0.5em;
+}
+
+.filter-condition-inputs {
+	display: flex;
+	gap: 0.3em;
+	min-width: 0;
+}
+
+.filter-condition-inputs:has(.filter-condition-gas) {
+	flex-wrap: wrap;
+}
+
+.filter-condition-gas {
+	flex-basis: 100%;
+}
+
+.filter-condition select {
+	min-width: 0;
+	max-width: 100%;
+}
+
+.filter-condition-inputs > input[type="number"] {
+	flex: 1;
+	min-width: 0;
+	width: 0;
+	padding-inline: 0.2em;
+}
+
+.filter-result:not([hidden]) {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 0.5em;
+}
+
+.filter-result output {
+	max-width: 100%;
+	overflow-wrap: anywhere;
+}
+
+@media (max-width: 36rem) {
+	.filter-condition {
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	}
+	.filter-condition > button {
+		justify-self: start;
+	}
 }
 
 /*#endregion*/
@@ -968,7 +1243,7 @@ button,
 #warpSlider {
 	transition: filter var(--transition-speed-fast);
 
-	&:hover {
+	&:hover:not(:disabled) {
 		cursor: pointer;
 		filter: brightness(1.25);
 	}

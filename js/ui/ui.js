@@ -4,10 +4,13 @@ import events from "../data/events.js";
 
 import Toastify from '../dependencies/toastify-es.js';
 
-import "./settings.js";
+import { loadNumericSettings } from "./settings.js";
+import { loadBuilderFilter, readBuilderFilter, updateBuilderResult } from "./filter-builder.js";
+import { compileBuilderFilter } from "../data/filter-builder.js";
 import { saveDocument } from "./document.js";
 import "./script-selector.js";
-import * as T from "../data/types.js";
+import { deserializeSystem, serializeSystem } from "../data/system-json.js";
+import consts from "../data/consts.js";
 
 //#region | Toasts
 
@@ -57,10 +60,7 @@ function showSystemNotFoundToast() {
 }
 
 eventBus.on(events.Generator.Generation.Completed, (cb) => {
-	const generateButton = document.querySelector('button[name=generate]');
-	if (generateButton)
-		generateButton.disabled = false;
-
+	if (cb.data) updateBuilderResult(cb.matchedBody ? cb.data.settings.seed : '');
 	if (cb.status === 'found')
 		showSystemFoundToast();
 	else if (cb.status === 'not_found')
@@ -120,47 +120,13 @@ function showErrorToast(message) {
 	}).showToast();
 }
 
-/** Applies a value from a saved settings file, clamping numeric values to the input's bounds. */
-function applySettingValue(input, rawValue) {
-	if (input.type === 'checkbox') {
-		input.checked = Boolean(rawValue);
-		return true;
-	}
-
-	const value = Number(rawValue);
-	if (!Number.isFinite(value))
-		return false;
-
-	const min = input.min === '' ? -Infinity : Number(input.min);
-	const max = input.max === '' ? Infinity : Number(input.max);
-	input.value = Math.min(max, Math.max(min, value));
-	return true;
-}
-
 // System load upon file select handle
 systemLoader.addEventListener('change', async () => {
 	if (!systemLoader.files.length)
 		return;
 
 	try {
-		const data = await systemLoader.files[0].text();
-
-		const classMap = {
-			'Star': T.Star,
-			'Planet': T.Planet,
-			'BinaryStar': T.BinaryStar,
-			'BinaryPlanet': T.BinaryPlanet,
-			'Value': T.Value,
-		};
-
-		function reviver(key, value) {
-			if (value && typeof value === 'object' && value.$type && classMap[value.$type]) {
-				Object.setPrototypeOf(value, classMap[value.$type].prototype);
-			}
-			return value;
-		}
-
-		const loadedSystem = JSON.retrocycle(JSON.parse(data, reviver));
+		const loadedSystem = deserializeSystem(await systemLoader.files[0].text());
 		eventBus.emit(events.Generator.Generation.Completed, { data: loadedSystem });
 	}
 	catch (error) {
@@ -181,14 +147,16 @@ settingsLoader.addEventListener('change', async () => {
 	try {
 		const data = await settingsLoader.files[0].text();
 		const settings = JSON.parse(data);
+		loadBuilderFilter(settings.filter);
 
-		const inputs = Array.from(document.getElementsByTagName('input'));
-		inputs.forEach(input => {
+		settingsOverlay.querySelectorAll('input[type="checkbox"][name]').forEach(input => {
 			const setting = input.name.replace('settings_', '');
-
-			if (settings[setting] !== undefined && applySettingValue(input, settings[setting]))
+			if (settings[setting] !== undefined) {
+				input.checked = Boolean(settings[setting]);
 				input.dispatchEvent(new Event('input'));
+			}
 		});
+		loadNumericSettings(settings);
 
 		// An empty user seed must stay empty; otherwise a previously generated random
 		// seed gets pinned and all subsequent generations would repeat it.
@@ -206,9 +174,50 @@ settingsLoader.addEventListener('change', async () => {
 	}
 });
 
-// Click event emitting for buttons
+// Simulation settings buttons initialization and click event emitting for buttons
+const simToggleDefaults = {
+	pause: consts.UI_SIM_PAUSE_VAL_DEF,
+	setting_surfaceLock: consts.UI_SIM_SURFACE_LOCK_VAL_DEF,
+	setting_enableLighting: consts.UI_SIM_ENABLE_LIGHTING_VAL_DEF,
+	setting_applyHDR: consts.UI_SIM_APPLY_HDR_VAL_DEF,
+	setting_enableBloom: consts.UI_SIM_ENABLE_BLOOM_VAL_DEF,
+	setting_showMagnetospheres: consts.UI_SIM_SHOW_MAGNETOSPHERES_VAL_DEF,
+	setting_showAtmospheres: consts.UI_SIM_SHOW_ATMOSPHERES_VAL_DEF,
+	setting_showAuroras: consts.UI_SIM_SHOW_AURORAS_VAL_DEF,
+	setting_showGrid: consts.UI_SIM_SHOW_GRID_VAL_DEF,
+	setting_showHabitableZone: consts.UI_SIM_SHOW_HABITABLE_ZONE_VAL_DEF,
+	setting_showStarsCorona: consts.UI_SIM_SHOW_STARS_CORONA_VAL_DEF,
+	setting_trueStarsRotation: consts.UI_SIM_TRUE_STARS_ROTATION_VAL_DEF,
+	setting_applyScaling: consts.UI_SIM_APPLY_SCALING_VAL_DEF,
+	setting_showMarkers: consts.UI_SIM_SHOW_MARKERS_VAL_DEF,
+	setting_keepUIVisibile: consts.UI_SIM_KEEP_UI_VISIBLE_VAL_DEF,
+};
+
+function updatePauseButtonIcon(button) {
+	button.innerHTML = button.classList.contains('on') ? '▶️' : '⏸️';
+}
+
+function updateDrawTrailsButtonIcon(button) {
+	switch (Number(button.dataset.currentSetting)) {
+		case 0: button.innerHTML = '⚫'; break;
+		case 1: button.innerHTML = '💫'; break;
+		case 2: button.innerHTML = '🌠'; break;
+	}
+}
+
+const viewButtons = document.querySelectorAll('button[data-view]');
 const buttons = Array.from(document.getElementsByTagName('button'));
 buttons.forEach(button => {
+	if (Object.hasOwn(simToggleDefaults, button.name)) {
+		button.classList.toggle('on', Boolean(simToggleDefaults[button.name]));
+		if (button.name === 'pause')
+			updatePauseButtonIcon(button);
+	}
+	else if (button.name === 'setting_drawTrails') {
+		button.dataset.currentSetting = String(consts.UI_SIM_DRAW_TRAILS_VAL_DEF);
+		updateDrawTrailsButtonIcon(button);
+	}
+
 	button.addEventListener('click', (e) => {
 		// Buttons can contain nested elements (e.g. the ⚙️ glyph), so use currentTarget.
 		eventBus.emit(events.UI.ButtonClick, { data: e.currentTarget });
@@ -224,6 +233,16 @@ function handleButtonClick(button) {
 	if (!(button instanceof HTMLButtonElement))
 		return;
 
+	if (button.dataset.view) {
+		for (const viewButton of viewButtons) {
+			const active = viewButton === button;
+			viewButton.classList.toggle('on', active);
+			viewButton.setAttribute('aria-pressed', String(active));
+		}
+		eventBus.emit(events.UI.ViewModeChange, { value: button.dataset.view });
+		return;
+	}
+
 	if (button.classList.contains('toggle'))
 		button.classList.toggle('on');
 	else if (button.classList.contains('multitoggle'))
@@ -231,12 +250,15 @@ function handleButtonClick(button) {
 
 	switch (button.name) {
 		case 'generate': {
-			// Generation (especially with filters) can take a while; prevent overlapping runs.
-			button.disabled = true;
 			eventBus.emit(events.Generator.Generation.Start);
 			break;
 		}
-		
+
+		case 'stopFiltering': {
+			eventBus.emit(events.Generator.Generation.StopFilter);
+			break;
+		}
+
 		case 'settings': {
 			const settings = document.getElementById('generatorSettings');
 			settings.classList.toggle('open');
@@ -268,7 +290,13 @@ function handleButtonClick(button) {
 		}
 
 		case 'copySeed': {
-			copySeed();
+			const seed = document.getElementById('gen_seed');
+			copySeed(seed.value || seed.placeholder);
+			break;
+		}
+
+		case 'copyFilterSeed': {
+			copySeed(document.getElementById('filter-result-seed').value);
 			break;
 		}
 
@@ -303,11 +331,14 @@ function handleButtonClick(button) {
 		}
 
 		case 'pause':
-			button.innerHTML = button.classList.contains('on') ? '▶️' : '⏸️';
+			updatePauseButtonIcon(button);
+		case 'setting_surfaceLock':
 		case 'setting_enableLighting':
 		case 'setting_applyHDR':
+		case 'setting_enableBloom':
 		case 'setting_showMagnetospheres':
 		case 'setting_showAtmospheres':
+		case 'setting_showAuroras':
 		case 'setting_showGrid':
 		case 'setting_showHabitableZone':
 		case 'setting_showStarsCorona':
@@ -320,11 +351,7 @@ function handleButtonClick(button) {
 		}
 
 		case 'setting_drawTrails': {
-			switch (Number(button.dataset.currentSetting)) {
-				case 0: button.innerHTML = '⚫'; break;
-				case 1: button.innerHTML = '💫'; break;
-				case 2: button.innerHTML = '🌠'; break;
-			}
+			updateDrawTrailsButtonIcon(button);
 			eventBus.emit(events.UI.SettingToggle, { setting: button.name, value: Number(button.dataset.currentSetting) });
 			break;
 		}
@@ -337,34 +364,7 @@ function saveSystem() {
 		return;
 	}
 	
-	// Making a copy of the generated system.
-	// Using decycle + retrocycle to get rid of circular references.
-	const systemSaved = JSON.retrocycle(JSON.parse(
-		JSON.stringify(JSON.decycle(window.apoapsis_system))
-	));
-	
-	// Deleting unnecessary properties
-	const optimize = (body) => {
-		delete body.planetEvolution;
-		delete body.sim;
-		delete body.systemRadius;
-		delete body.position;
-		delete body.renderer;
-
-		// ---
-
-		if (body.$type.includes('Binary')) {
-			optimize(body.primary);
-			optimize(body.secondary);
-		}
-		body.bodies.forEach(child => { 
-			optimize(child);
-		});
-	}
-	systemSaved.bodies.forEach(body => { optimize(body) });
-
-	// Saving the system into a file
-	const data = JSON.stringify(JSON.decycle(systemSaved), null, '\t');
+	const data = serializeSystem(window.apoapsis_system);
 	const blob = new Blob([data], { type: "application/json" });
 	
 	const timestamp = (new Date()).toISOString();
@@ -378,7 +378,14 @@ function saveSystem() {
 }
 
 function saveSettings() {
-	const data = JSON.stringify(window.apoapsis_generator.settings, null, '\t');
+	const filter = readBuilderFilter();
+	try {
+		if (filter) compileBuilderFilter(filter);
+	} catch (error) {
+		showErrorToast(error.message);
+		return;
+	}
+	const data = JSON.stringify({ ...window.apoapsis_generator.settings, filter }, null, '\t');
 	const blob = new Blob([data], { type: "application/json" });
 	
 	const timestamp = (new Date()).toISOString();
@@ -391,10 +398,7 @@ function saveSettings() {
 	setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-function copySeed() {
-	const seed = document.getElementById('gen_seed');
-	const value = seed.value ? seed.value : seed.placeholder;
-
+function copySeed(value) {
 	if (navigator.clipboard && window.isSecureContext) {
 		navigator.clipboard.writeText(value);
 	}
