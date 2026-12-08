@@ -26,16 +26,115 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 ## Screenshots
 
-<details open><summary>3D release (v2+) screenshots</summary>
+<details open><summary><b>UI & View modes</b></summary>
 <p>
-
-|<img alt="1" src="#" />|<img alt="1" src="#" />|
-|-|-|
-|<img alt="1" src="#" />|<img alt="1" src="#" />|
-|<img alt="1" src="#" />|<img alt="1" src="#" />|
-
+<table>
+  <tr>
+    <td colspan="2">
+      <img alt="1" src="https://github.com/user-attachments/assets/9c669c2f-4630-47a7-9f39-cf1266d25f0a" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img alt="1" src="https://github.com/user-attachments/assets/c3aa6448-e905-48ca-95be-3183fac6c79b" />
+    </td>
+    <td>
+      <img alt="1" src="https://github.com/user-attachments/assets/67236c0a-a74d-4743-b6de-2c0aa7c2cfd5" />
+    </td>
+  </tr>
+</table>
 </p>
 </details>
+
+<details><summary><b>Planets</b></summary>
+<p>
+<table>
+  <tr>
+    <td>
+      <img alt="1" src="https://github.com/user-attachments/assets/5856e0b3-0d2e-4432-b952-72d4a6bb76d0" />
+    </td>
+    <td>
+      <img alt="2-2" src="https://github.com/user-attachments/assets/6bec71d7-8236-450c-aba0-06eeca7a4b42" />
+    </td>
+    <td>
+      <img alt="2-3" src="https://github.com/user-attachments/assets/75bec025-9e4e-4018-9eff-ffa3769f65df" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img alt="2-4" src="https://github.com/user-attachments/assets/ce33a9e5-1926-4e37-95e9-429df4c833ce" />
+    </td>
+    <td>
+      <img alt="2-5" src="https://github.com/user-attachments/assets/0f5cc9d2-9120-4cb9-a55e-b1a5610da8eb" />
+    </td>
+    <td>
+      <img alt="2-6" src="https://github.com/user-attachments/assets/4f3217e3-ef66-476b-9b01-597ac9d49985" />
+    </td>
+  </tr>
+  <tr>
+    <td colspan="3">
+      <img alt="2-6" src="https://github.com/user-attachments/assets/4b5d6ad5-a51e-413b-83b1-7e5e30907e7d" />
+    </td>
+  </tr>
+</table>
+</p>
+</details>
+
+<details><summary><b>Moons & Giants</b></summary>
+<p>
+<table>
+  <tr>
+    <td>
+      <img alt="3-1" src="https://github.com/user-attachments/assets/ddecf9b4-ce20-42d2-9ae2-ff72a60f98ea" />
+    </td>
+    <td>
+      <img alt="3-6" src="https://github.com/user-attachments/assets/b4c286c0-94cf-4344-96bb-92049d161c13" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img alt="3-2" src="https://github.com/user-attachments/assets/6508a205-428c-429d-88cf-19385414ae6f" />
+    </td>
+    <td>
+      <img alt="3-3" src="https://github.com/user-attachments/assets/d45a418b-8046-4a39-babc-fb097ded0c40" />
+    </td>
+  </tr>
+  <tr>
+    <td>
+      <img alt="3-4" src="https://github.com/user-attachments/assets/c5d5d9f7-b36d-4ab1-8115-0c83ef1cf25f" />
+    </td>
+    <td>
+      <img alt="3-5" src="https://github.com/user-attachments/assets/3c71e3f9-39e3-4205-9b2f-db5a5d8a05a9" />
+    </td>
+  </tr>
+</table>
+</p>
+</details>
+
+<details><summary><b>Small Moons & Terrestrial Planets</b></summary>
+<p>
+<table>
+  <tr>
+    <td>
+      <img alt="4-1" src="https://github.com/user-attachments/assets/074f5aff-23d6-411e-95e6-081b6e479596" />
+    </td>
+    <td>
+      <img alt="4-2" src="https://github.com/user-attachments/assets/845a390a-dadc-487f-b6b6-fb3ba421435a" />
+    </td>
+    <td>
+      <img alt="4-3" src="https://github.com/user-attachments/assets/a58099ee-042b-4eb2-9609-94077bb19745" />
+    </td>
+  </tr>
+  <tr>
+    <td colspan="3">
+      <img alt="4-4" src="https://github.com/user-attachments/assets/e6279a9a-1386-4f7c-ab6a-e048845b0672" />
+    </td>
+  </tr>
+</table>
+</p>
+</details>
+
+· · ·
 
 <details><summary>Old 2D release (v1) screenshots</summary>
 <p>
