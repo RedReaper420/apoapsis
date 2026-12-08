@@ -7,17 +7,17 @@
 				"thumb": "👁️",
 				"name": "Eyeball world",
 				"desc": "Finds a tidally locked planet with a star-facing region of thawed or evaporated volatiles or molten rock.",
-				"rarity": 2,
+				"rarity": 1.2,
 				"script": "terrestrial/eyeball_world",
 				"pre": false,
 				"post": false
 			},
 			{
-				"thumb": "🌫️",
-				"name": "Venus analog",
-				"desc": "Finds a non-gas planet with atmosphere pressure ≥50 bar.",
-				"rarity": 7,
-				"script": "terrestrial/venus_analog",
+				"thumb": "🗿",
+				"name": "Asteroid",
+				"desc": "Finds an asteroid (a body with mass ≤10<sup>-4</sup> M⊕).",
+				"rarity": 4.3,
+				"script": "terrestrial/asteroid",
 				"pre": false,
 				"post": false
 			},
@@ -25,7 +25,7 @@
 				"thumb": "🟠",
 				"name": "Lava world",
 				"desc": "Finds a terrestrial planet with a lava ocean or localized substellar magma.",
-				"rarity": 7,
+				"rarity": 4.6,
 				"script": "terrestrial/lava_world",
 				"pre": false,
 				"post": false
@@ -34,17 +34,17 @@
 				"thumb": "🔘",
 				"name": "Iron world",
 				"desc": "Finds a terrestrial planet having ≥60% of iron in its interior.",
-				"rarity": 9,
+				"rarity": 9.4,
 				"script": "terrestrial/iron_world",
 				"pre": false,
 				"post": false
 			},
 			{
-				"thumb": "🗿",
-				"name": "Asteroid",
-				"desc": "Finds an asteroid (a body with mass ≤10<sup>-4</sup> M⊕).",
-				"rarity": 10,
-				"script": "terrestrial/asteroid",
+				"thumb": "🌫️",
+				"name": "Venus analog",
+				"desc": "Finds a non-gas planet with atmosphere pressure ≥50 bar.",
+				"rarity": 15,
+				"script": "terrestrial/venus_analog",
 				"pre": false,
 				"post": false
 			},
@@ -52,7 +52,7 @@
 				"thumb": "🌕",
 				"name": "Chtonian planet",
 				"desc": "Finds a heavy hot terrestrial planet orbiting its star very closely.",
-				"rarity": 47,
+				"rarity": 44,
 				"script": "terrestrial/chtonian",
 				"pre": false,
 				"post": false
@@ -70,7 +70,7 @@
 				"thumb": "☀️☀️<span style='font-size: 50%;'>🌕</span>",
 				"name": "Tatooine",
 				"desc": "Finds a warm circumbinary terrestrial planet.",
-				"rarity": 80,
+				"rarity": 94,
 				"script": "terrestrial/tatooine",
 				"pre": false,
 				"post": false
@@ -79,7 +79,7 @@
 				"thumb": "🔵",
 				"name": "Ocean world",
 				"desc": "Finds a planet having a deep global liquid water ocean.",
-				"rarity": 250,
+				"rarity": 210,
 				"script": "terrestrial/ocean_world",
 				"pre": false,
 				"post": false
@@ -88,7 +88,7 @@
 				"thumb": "🌍",
 				"name": "Earth 2",
 				"desc": "Finds an Earth analog orbiting a G-class star.",
-				"rarity": 10700,
+				"rarity": 6500,
 				"script": "terrestrial/earth_2",
 				"pre": true,
 				"post": false
@@ -103,7 +103,7 @@
 				"thumb": "⚫",
 				"name": "Hot Jupiter/Neptune",
 				"desc": "Finds a sub-Neptune or a giant planet with temperature ≥900K.",
-				"rarity": 17,
+				"rarity": 16,
 				"script": "giants/hot_jupiter",
 				"pre": false,
 				"post": false
@@ -121,7 +121,7 @@
 				"thumb": "❄️/💨",
 				"name": "Hybrid giant",
 				"desc": "Finds a sub-Neptune or a giant planet with ~1:1 ice to gas ratio.",
-				"rarity": 530,
+				"rarity": 620,
 				"script": "giants/hybrid_giant",
 				"pre": false,
 				"post": false
@@ -130,7 +130,7 @@
 				"thumb": "🟤",
 				"name": "Brown dwarf",
 				"desc": "Finds a brown dwarf planet (mass ≥4100 M⊕ (12.9 M♃)).",
-				"rarity": 1700,
+				"rarity": 1400,
 				"script": "giants/brown_dwarf",
 				"pre": false,
 				"post": false
@@ -139,7 +139,7 @@
 				"thumb": "🔵",
 				"name": "Mega-Neptune",
 				"desc": "Finds an ice giant with mass ≥90 M⊕.",
-				"rarity": 8700,
+				"rarity": 7200,
 				"script": "giants/mega_neptune",
 				"pre": true,
 				"post": false
@@ -154,7 +154,7 @@
 				"thumb": "🪐🪐",
 				"name": "Binary giants",
 				"desc": "Finds a pair of co-orbiting gas giants or sub-Neptunes with a mass ratio ≥1:25.",
-				"rarity": 570,
+				"rarity": 520,
 				"script": "binary_planets/binary_giants",
 				"pre": false,
 				"post": false
@@ -163,7 +163,7 @@
 				"thumb": "🪐<span style='font-size: 50%;'>🌑</span>",
 				"name": "Massive moon",
 				"desc": "Finds a massive moon that is technically a component of a binary with mass ratio lesser than 1:25.",
-				"rarity": 2200,
+				"rarity": 1900,
 				"script": "binary_planets/massive_moon",
 				"pre": false,
 				"post": false
@@ -172,7 +172,7 @@
 				"thumb": "🌎🌏",
 				"name": "Twin Earths",
 				"desc": "Finds a binary planetary system of habitable meso-Earths.",
-				"rarity": 2300,
+				"rarity": 3900,
 				"script": "binary_planets/twin_earths",
 				"pre": false,
 				"post": false
@@ -196,7 +196,7 @@
 				"thumb": "🪐<span style='font-size: 50%;'>🌍</span>",
 				"name": "Pandora",
 				"desc": "Finds a habitable big moon orbiting a giant planet.",
-				"rarity": 6900,
+				"rarity": 780,
 				"script": "moons/pandora",
 				"pre": true,
 				"post": false
@@ -205,7 +205,7 @@
 				"thumb": "🌑🌕<span style='font-size: 50%;'>🌑</span>",
 				"name": "Circumbinary moon",
 				"desc": "Finds a circumbinary moon (a common moon of a binary planet).",
-				"rarity": 13700,
+				"rarity": 9800,
 				"script": "moons/circumbinary_moon",
 				"pre": true,
 				"post": false
@@ -217,20 +217,20 @@
 		"groupName": "Life",
 		"scripts": [
 			{
-				"thumb": "🦠<span style='font-size: 50%;'>🔵</span>",
-				"name": "Ammonia life",
-				"desc": "Finds a planet hosting life in ammonia water ocean.",
-				"rarity": 7,
-				"script": "life/ammonia_life",
+				"thumb": "🦠<span style='font-size: 50%;'>🟠</span>",
+				"name": "Methane life",
+				"desc": "Finds a planet hosting life in methane ocean.",
+				"rarity": 16,
+				"script": "life/methane_life",
 				"pre": false,
 				"post": false
 			},
 			{
-				"thumb": "🦠<span style='font-size: 50%;'>🟠</span>",
-				"name": "Methane life",
-				"desc": "Finds a planet hosting life in methane ocean.",
-				"rarity": 22,
-				"script": "life/methane_life",
+				"thumb": "🦠<span style='font-size: 50%;'>🔵</span>",
+				"name": "Ammonia life",
+				"desc": "Finds a planet hosting life in ammonia water ocean.",
+				"rarity": 64,
+				"script": "life/ammonia_life",
 				"pre": false,
 				"post": false
 			},
@@ -238,7 +238,7 @@
 				"thumb": "🏙️",
 				"name": "Civilization",
 				"desc": "Finds a planet hosting sapient life.",
-				"rarity": 370,
+				"rarity": 8900,
 				"script": "life/civilization",
 				"pre": false,
 				"post": false
@@ -253,7 +253,7 @@
 				"thumb": "🪐",
 				"name": "Ringed planet",
 				"desc": "Finds a planet having rings.",
-				"rarity": 10,
+				"rarity": 1.7,
 				"script": "rings",
 				"pre": false,
 				"post": false
