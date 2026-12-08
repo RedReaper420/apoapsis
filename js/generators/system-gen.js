@@ -322,6 +322,7 @@ class SystemGenerator {
 		const previousSeed = this.settings.seed;
 		let filterStopped = false;
 		let unsubscribeStop;
+		let yieldChannel;
 		generateButton.disabled = true;
 
 		try {
@@ -396,10 +397,14 @@ class SystemGenerator {
 				if (isFilterOn) {
 					if (!builder) this.system.bodies.forEach(body => { filter(body) });
 
-					// Let the browser repaint and process input during long filter runs.
+					// Yield to the browser without relying on timers throttled in background tabs.
 					if (gen && attempts < attemptsLimit && performance.now() >= nextYield) {
 						genStatus.innerText = `⏳ (${attempts}/${attemptsLimit} attempts${attemptNote})`;
-						await new Promise(resolve => setTimeout(resolve, 0));
+						yieldChannel ??= new MessageChannel();
+						await new Promise(resolve => {
+							yieldChannel.port1.onmessage = () => resolve();
+							yieldChannel.port2.postMessage(null);
+						});
 						nextYield = performance.now() + 16;
 					}
 				}
@@ -439,6 +444,8 @@ class SystemGenerator {
 		}
 		finally {
 			unsubscribeStop?.();
+			yieldChannel?.port1.close();
+			yieldChannel?.port2.close();
 			stopFilterButton.hidden = true;
 			stopFilterButton.disabled = true;
 			generateButton.disabled = false;
