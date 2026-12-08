@@ -50,10 +50,9 @@ function getRadiogenicHeatFlux(planet, radius) {
  * 
  * @param {T.Planet} planet
  * @param {number} lifeChance
- * @param {() => import("./ocean.js").OrbitalTemperatureRanges} [getTemperatureRanges]
  * @returns {number}
  */
-export function calculateLife(planet, lifeChance, getTemperatureRanges) {
+export function calculateLife(planet, lifeChance) {
 	let lifeLevel = 0; // 0: No life
 
 	planet.lifeHistory = new Map();
@@ -71,7 +70,7 @@ export function calculateLife(planet, lifeChance, getTemperatureRanges) {
 	if ((planet.ocean === 'Dry') || (planet.ocean === 'Lava'))
 		return lifeLevel;
 
-	const getHabitat = () => getWaterEyeballHabitat(planet, getTemperatureRanges);
+	const getHabitat = () => getWaterEyeballHabitat(planet);
 	let eyeball = getHabitat();
 	const surfaceWater = eyeball?.area();
 	const hasOpenWater = surfaceWater?.water > 0;
