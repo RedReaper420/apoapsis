@@ -14,7 +14,28 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 **Live demo:** https://redreaper420.github.io/apoapsis/
 
+## Features
+
+- Astrophysics-based seeded procedural generation of systems of main-sequence stars and planets (from tiny moons to brown dwarfs).
+- Configurable generation parameters (star properties, planetary migration simulation regimes, etc.)
+- Interactive 3D visualization with time warp.
+- Detailed body properties inspector.
+- Scriptable generation filter.
+- Saving & loading of systems and settings in JSON files.
+- Total system report generation in HTML format.
+
 ## Screenshots
+
+<details open><summary>3D release (v2+) screenshots</summary>
+<p>
+
+|<img alt="1" src="#" />|<img alt="1" src="#" />|
+|-|-|
+|<img alt="1" src="#" />|<img alt="1" src="#" />|
+|<img alt="1" src="#" />|<img alt="1" src="#" />|
+
+</p>
+</details>
 
 <details><summary>Old 2D release (v1) screenshots</summary>
 <p>
@@ -26,17 +47,6 @@ Apoapsis is an interactive web-based star and planetary system generator inspire
 
 </p>
 </details>
-
-
-## Features
-
-- Astrophysics-based seeded procedural generation of systems of main-sequence stars and planets (from tiny moons to brown dwarfs).
-- Configurable generation parameters (star properties, planetary migration simulation regimes, etc.)
-- Interactive 3D visualization with time warp.
-- Detailed body properties inspector.
-- Scriptable generation filter.
-- Saving & loading of systems and settings in JSON files.
-- Total system report generation in HTML format.
 
 ## Getting Started
 
@@ -71,7 +81,7 @@ npx serve .
 |Inspect a body|Click it in the view or use the navigation panel at the left|
 |Change the view|Choose `Normal view` for perspective, `Top-down view` for an orthographic view from above, or `Schematic view` for a system diagram|
 |Frame the parent system|Double-click empty space with a mouse or tap it on a touchscreen. Repeat to move up the hierarchy to the full system|
-|Toggle renderer settings|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` `🌱` `🔆` `🔄` `🔍` `🏷️` `💫` `👁️`)|
+|Toggle renderer settings|Click buttons at the bottom (`🌗` `💡` `🧲` `☁️` `🌐` and so on)|
 |Time warp|Click `▶️`/`⏸️` to toggle pause; drag the slider at the bottom to control simulation speed|
 |Save / load system|Click `💾` / `📂` at the top|
 |Export HTML report|Click `📄` at the top to save the system schematic and body profiles in a standalone HTML file|
