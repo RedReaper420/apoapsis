@@ -10,7 +10,7 @@
   <img src="img/logo.webp" alt="Apoapsis logo" width="38%">
 </p>
 
-Apoapsis is an interactive web-based star and planetary system generator inspired by Vector-Graphics' [Periapsis](https://github.com/Vector-Graphics/periapsis). It uses astrophysical models to create stars, planets, and moons with broad range of properties. Users can explore each system in interactive 3D, speed up orbital motion, and inspect individual bodies. A seed lets them recreate the same system with the same generation settings.
+**Apoapsis** is an interactive web-based star and planetary system generator inspired by Vector-Graphics' [Periapsis](https://github.com/Vector-Graphics/periapsis). The app uses astrophysical models to create stars, planets, and moons with broad range of properties. Users can explore each system in interactive 3D, speed up orbital motion, and inspect individual bodies. A seed lets them recreate the same system with the same generation settings.
 
 Apoapsis is designed for science fiction worldbuilding, game prototyping, and astronomy demonstrations. Users can filter generated systems to find specific configurations, such as a rocky planet orbiting two stars or a large moon orbiting a gas giant. They can save systems as JSON or share a standalone HTML report with a system diagram and profiles of its bodies.
 
@@ -141,10 +141,10 @@ Apoapsis is designed for science fiction worldbuilding, game prototyping, and as
 <details><summary>Old 2D release (v1) screenshots</summary>
 <p>
 
-|<img alt="Screenshot - UI" src="https://github.com/user-attachments/assets/6620398b-f32b-4d80-a96e-03c6c852d37e" />|<img alt="Screenshot - Rocky planet w/ magnetic field and its moon, illuminated from two sides" src="https://github.com/user-attachments/assets/4bc21ac6-1b96-4129-8392-78d4e842bd2b" />|
+|<img alt="Screenshot - UI" src="https://github.com/user-attachments/assets/6620398b-f32b-4d80-a96e-03c6c852d37e" />|<img alt="A rocky planet having a magnetic field and its moon, both bodie illuminated from two directions." src="https://github.com/user-attachments/assets/4bc21ac6-1b96-4129-8392-78d4e842bd2b" />|
 |-|-|
-|<img alt="Screenshot - Saturn-like view" src="https://github.com/user-attachments/assets/b625824b-0196-4b16-b98b-97da5c3b01df" />|<img alt="Screenshot - Lava world" src="https://github.com/user-attachments/assets/3972d43e-1053-49a6-b907-f74bd332e07a" />|
-|<img alt="Screenshot - Binary Earths" src="https://github.com/user-attachments/assets/dee79590-1ad8-4512-ac00-dc2990115e25" />|<img alt="Screenshot - Close binary star system" src="https://github.com/user-attachments/assets/4a6d8029-a57d-4d0d-a9fd-fbec479a2672" />|
+|<img alt="Saturn-like view" src="https://github.com/user-attachments/assets/b625824b-0196-4b16-b98b-97da5c3b01df" />|<img alt="Lava world" src="https://github.com/user-attachments/assets/3972d43e-1053-49a6-b907-f74bd332e07a" />|
+|<img alt="Binary Earths" src="https://github.com/user-attachments/assets/dee79590-1ad8-4512-ac00-dc2990115e25" />|<img alt="Close binary star system" src="https://github.com/user-attachments/assets/4a6d8029-a57d-4d0d-a9fd-fbec479a2672" />|
 
 </p>
 </details>
