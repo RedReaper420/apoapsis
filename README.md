@@ -10,7 +10,7 @@
   <img src="img/logo.webp" alt="Apoapsis logo" width="38%">
 </p>
 
-**Apoapsis** is an interactive web-based star and planetary system generator inspired by Vector-Graphics' [Periapsis](https://github.com/Vector-Graphics/periapsis). The app uses astrophysical models to create stars, planets, and moons with broad range of properties. Users can explore each system in interactive 3D, speed up orbital motion, and inspect individual bodies. A seed lets them recreate the same system with the same generation settings.
+**Apoapsis** is an interactive web-based star and planetary system generator inspired by Vector-Graphics' [Periapsis](https://vector-graphics.github.io/periapsis/). The app uses astrophysical models to create stars, planets, and moons with broad range of properties. Users can explore each system in interactive 3D, speed up orbital motion, and inspect individual bodies. A seed lets them recreate the same system with the same generation settings.
 
 Apoapsis is designed for science fiction worldbuilding, game prototyping, and astronomy demonstrations. Users can filter generated systems to find specific configurations, such as a rocky planet orbiting two stars or a large moon orbiting a gas giant. They can save systems as JSON or share a standalone HTML report with a system diagram and profiles of its bodies.
 
