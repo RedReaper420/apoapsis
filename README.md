@@ -1,7 +1,7 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Version](https://img.shields.io/badge/Version-2.0.0-crimson.svg)](https://github.com/RedReaper420/apoapsis/releases)
-[![Live Demo](https://img.shields.io/badge/Demo-Online-brightgreen.svg)](https://redreaper420.github.io/apoapsis/)
+[![Live App](https://img.shields.io/badge/App-Online-brightgreen.svg)](https://redreaper420.github.io/apoapsis/)
 [![GitHub Wiki](https://img.shields.io/badge/Wiki-Documentation-181717)](https://github.com/RedReaper420/apoapsis/wiki)
 
 # Apoapsis
@@ -14,7 +14,7 @@
 
 Apoapsis is designed for science fiction worldbuilding, game prototyping, and astronomy demonstrations. Users can filter generated systems to find specific configurations, such as a rocky planet orbiting two stars or a large moon orbiting a gas giant. They can save systems as JSON or share a standalone HTML report with a system diagram and profiles of its bodies.
 
-**Live demo:** https://redreaper420.github.io/apoapsis/
+**Live app:** https://redreaper420.github.io/apoapsis/
 
 ## Features
 
