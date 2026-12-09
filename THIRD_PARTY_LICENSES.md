@@ -19,7 +19,7 @@ This project incorporates components from the following open-source projects and
   * **Note:** Modified by [@RedReaper420](https://github.com/RedReaper420): 
     * Added module exports.
     * Always returns floats.
-    * Added states handling.
+    * Added seed states handling.
 
 * **cycle.js**
   * **Author:** Douglas Crockford
